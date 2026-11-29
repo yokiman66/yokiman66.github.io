@@ -435,7 +435,45 @@
       style: 'aurora', weather: 'snow', textDark: false
     },
   ];
-  function getBiome() { return BIOMES[(level - 1) % BIOMES.length]; }
+  function parseRGBA(str) {
+    if (str.startsWith('#')) {
+      let h = str.slice(1);
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      const n = parseInt(h, 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
+    }
+    const m = str.match(/[\d.]+/g);
+    return m ? [+m[0], +m[1], +m[2], m[3] !== undefined ? +m[3] : 1] : [255, 255, 255, 1];
+  }
+  function lerpColor(c1, c2, t) {
+    if (t >= 0.999) return c2;
+    if (t <= 0.001) return c1;
+    const a = parseRGBA(c1), b = parseRGBA(c2);
+    const r = Math.round(a[0] + (b[0] - a[0]) * t);
+    const g = Math.round(a[1] + (b[1] - a[1]) * t);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+    const al = +(a[3] + (b[3] - a[3]) * t).toFixed(3);
+    return al >= 0.999 ? `rgb(${r},${g},${bl})` : `rgba(${r},${g},${bl},${al})`;
+  }
+  function getBiome() {
+    const cur = BIOMES[(level - 1) % BIOMES.length];
+    if (biomeBlend >= 0.999) return cur;
+    const prev = BIOMES[prevBiomeIdx % BIOMES.length];
+    const t = biomeBlend;
+    return {
+      ...cur,
+      skyTop: lerpColor(prev.skyTop, cur.skyTop, t),
+      skyBot: lerpColor(prev.skyBot, cur.skyBot, t),
+      sunColor: lerpColor(prev.sunColor, cur.sunColor, t),
+      sunGlow: lerpColor(prev.sunGlow, cur.sunGlow, t),
+      hill1: lerpColor(prev.hill1, cur.hill1, t),
+      hill2: lerpColor(prev.hill2, cur.hill2, t),
+      groundTop: lerpColor(prev.groundTop, cur.groundTop, t),
+      groundEdge: lerpColor(prev.groundEdge, cur.groundEdge, t),
+      groundFill: lerpColor(prev.groundFill, cur.groundFill, t),
+      pitFill: lerpColor(prev.pitFill, cur.pitFill, t),
+    };
+  }
 
   // ====== 音效与动态合成节奏 BGM (WebAudio) ======
   let actx = null;
@@ -480,6 +518,7 @@
     slide: () => noiseBurst(0.11, 0.045, 900),
     dash: () => { noiseBurst(0.18, 0.07, 1400); beep(280, 0.18, 'sawtooth', 0.05, 520); },
     smash: () => { noiseBurst(0.16, 0.09, 300); beep(160, 0.14, 'sawtooth', 0.07, -110); beep(520, 0.1, 'square', 0.04, 180, 0.04); },
+    slam: () => { noiseBurst(0.19, 0.085, 220); beep(135, 0.19, 'triangle', 0.095, -85); },
     stomp: () => { beep(300, 0.09, 'triangle', 0.08, 380); beep(680, 0.12, 'square', 0.045, 220, 0.06); },
     spring: () => { beep(240, 0.24, 'sine', 0.09, 640); beep(480, 0.16, 'triangle', 0.05, 420, 0.05); },
     coin: (c = 0) => {
@@ -520,28 +559,60 @@
   // ====== 游戏全局状态 ======
   let state = 'menu'; // menu | play | pause | over
   let player, obstacles, platforms, coins, powerups, particles, pits, clouds, floatTexts, afterimages, shockwaves, ambient;
+  let debris, sparks, slashWaves, groundCracks, eyeTrail, fgProps, speedLines;
   let speed, distance, score, bonusScore, nextSpawn, time, shake, level, flash, hitStop;
   let combo, comboFrac, comboTimer, fever, feverTimer;
   let dashCharges, dashTimer, dashCooldown;
   let coyoteTimer, jumpBuffer;
   let runStats, completedThisRun, prevShopOrigin = 'menu';
 
-  const stars = Array.from({ length: 42 }, () => ({ x: rand(0, W), y: rand(10, GROUND - 80), r: rand(0.8, 2.2), p: rand(0, 6.28) }));
+  // 动态镜头、时间张力、转场与果冻UI状态
+  let camZoom = 1, camKickX = 0, camKickY = 0, camKickVx = 0, camKickVy = 0, camTilt = 0, camPanY = 0;
+  let timeScale = 1, slowmoTimer = 0;
+  let impactTimer = 0, impactStyle = 'invert', rgbSplit = 0;
+  let prevBiomeIdx = 0, biomeBlend = 1, biomeWave = 0;
+  let hudPop = { score: 0, combo: 0, fever: 0 };
+
+  function kickCamera(kx, ky, zoomAdd = 0, tiltAdd = 0) {
+    camKickVx += kx;
+    camKickVy += ky;
+    camZoom = clamp(camZoom + zoomAdd, 0.90, 1.12);
+    camTilt = clamp(camTilt + tiltAdd, -0.045, 0.045);
+  }
+  function triggerSlowmo(dur = 0.11, scaleTo = 0.36) {
+    slowmoTimer = Math.max(slowmoTimer, dur);
+    timeScale = Math.min(timeScale, scaleTo);
+  }
+
+  const stars = Array.from({ length: 42 }, () => ({ x: rand(-60, W + 60), y: rand(-20, GROUND - 70), r: rand(0.8, 2.2), p: rand(0, 6.28) }));
   clouds = Array.from({ length: 6 }, () => ({ x: rand(0, W), y: rand(22, 138), s: rand(0.65, 1.35) }));
   ambient = Array.from({ length: 28 }, () => ({ x: rand(0, W), y: rand(0, GROUND), vy: rand(25, 70), vx: rand(-25, 15), r: rand(1.5, 3.5) }));
+
+  function makeFgProps() {
+    const arr = [];
+    for (let x = -60; x < W + 260; x += rand(115, 210)) {
+      arr.push({ x, w: rand(24, 52), h: rand(20, 40), seed: Math.random() });
+    }
+    return arr;
+  }
 
   function reset() {
     const diff = DIFFS[saveData.difficulty] || DIFFS.normal;
     player = {
       x: 148, y: GROUND, prevY: GROUND, vy: 0,
-      onGround: true, onPlatform: null, jumps: 0, sliding: false, falling: false,
+      onGround: true, onPlatform: null, jumps: 0, sliding: false, falling: false, fastFalling: false,
       runPhase: 0, dead: false, deadRot: 0, deadVx: 0, holdJump: false,
       shield: diff.startShield, magnetTimer: 0, doubleTimer: 0, invuln: 0,
       squashX: 1, squashY: 1,
-      scarfPts: Array.from({ length: 5 }, (_, i) => ({ x: 148 - i * 7, y: GROUND - 62 })),
+      scarfPts: Array.from({ length: 8 }, (_, i) => ({ x: 148 - i * 5.8, y: GROUND - 61 })),
     };
     obstacles = []; platforms = []; coins = []; powerups = [];
     particles = []; pits = []; floatTexts = []; afterimages = []; shockwaves = [];
+    debris = []; sparks = []; slashWaves = []; groundCracks = []; eyeTrail = [];
+    fgProps = makeFgProps();
+    speedLines = Array.from({ length: 16 }, () => ({
+      x: rand(0, W), y: rand(8, GROUND - 12), len: rand(45, 135), spd: rand(1500, 2400), w: rand(1.2, 2.8)
+    }));
     speed = 385 * diff.speedMul;
     distance = 0; score = 0; bonusScore = 0; time = 0;
     shake = 0; level = 1; flash = 0; hitStop = 0;
@@ -549,6 +620,11 @@
     fever = 0; feverTimer = 0;
     dashCharges = 2; dashTimer = 0; dashCooldown = 0;
     coyoteTimer = 0; jumpBuffer = 0;
+    camZoom = 1; camKickX = 0; camKickY = 0; camKickVx = 0; camKickVy = 0; camTilt = 0; camPanY = 0;
+    timeScale = 1; slowmoTimer = 0;
+    impactTimer = 0; rgbSplit = 0;
+    prevBiomeIdx = 0; biomeBlend = 1; biomeWave = 0;
+    hudPop = { score: 0, combo: 0, fever: 0 };
     nextSpawn = 540;
     bgmTimer = 0; bgmStep = 0;
     runStats = { coins: 0, dist: 0, nearMiss: 0, smashes: 0, stomps: 0, maxCombo: 0, fevers: 0, powerups: 0 };
@@ -572,19 +648,25 @@
       p.jumps = 1;
       p.sliding = false;
       p.falling = false;
+      p.fastFalling = false;
       coyoteTimer = 0;
       jumpBuffer = 0;
-      p.squashX = 0.82; p.squashY = 1.22;
-      dust(p.x, p.y, 8);
+      p.squashX = 0.80; p.squashY = 1.24;
+      kickCamera(0, 65, 0.008, 0);
+      dust(p.x, p.y, 9);
       sfx.jump();
     } else if (p.jumps < 2 && !p.falling) {
       p.vy = DJUMP_V;
       p.jumps = 2;
+      p.fastFalling = false;
       jumpBuffer = 0;
-      p.squashX = 0.86; p.squashY = 1.18;
+      p.squashX = 0.84; p.squashY = 1.20;
+      kickCamera(0, 85, 0.014, 0);
+      shockwaves.push({ x: p.x, y: p.y - 8, r: 6, maxR: 46, life: 0.22, max: 0.22, c: '#ffffff', ellipY: 0.36 });
       for (let i = 0; i < 12; i++) {
         particles.push({ x: p.x, y: p.y - 10, vx: rand(-170, 170), vy: rand(40, 210), life: 0.38, max: 0.38, c: '#ffffff', r: rand(2, 4.5) });
       }
+      spawnSparks(p.x, p.y - 12, '#e0f2fe', 8, 220);
       sfx.djump();
     }
   }
@@ -609,14 +691,19 @@
     if (player.y > GROUND) player.y = GROUND - 2;
     player.vy = 0;
     player.falling = false;
+    player.fastFalling = false;
     player.sliding = false;
     player.onPlatform = null;
-    player.squashX = 1.32; player.squashY = 0.78;
-    shake = Math.max(shake, 5);
-    shockwaves.push({ x: player.x, y: player.y - 34, r: 10, maxR: 68, life: 0.25, max: 0.25, c: '#38bdf8' });
+    player.squashX = 1.38; player.squashY = 0.74;
+    shake = Math.max(shake, 6);
+    rgbSplit = Math.max(rgbSplit, 4.5);
+    kickCamera(-190, 0, 0.036, 0.018);
+    shockwaves.push({ x: player.x - 4, y: player.y - 34, r: 10, maxR: 78, life: 0.26, max: 0.26, c: '#38bdf8', ellipX: 0.42 });
+    slashWaves.push({ x: player.x + 18, y: player.y - 36, r: 16, maxR: 66, life: 0.22, max: 0.22, c: '#7dd3fc', ang: 0, span: 1.35, thick: 7 });
     for (let i = 0; i < 14; i++) {
-      particles.push({ x: player.x - 10, y: player.y - rand(10, 60), vx: rand(-340, -100), vy: rand(-70, 70), life: 0.32, max: 0.32, c: '#7dd3fc', r: rand(2, 4) });
+      particles.push({ x: player.x - 10, y: player.y - rand(10, 60), vx: rand(-380, -110), vy: rand(-75, 75), life: 0.32, max: 0.32, c: '#7dd3fc', r: rand(2, 4) });
     }
+    spawnSparks(player.x, player.y - 34, '#38bdf8', 14, 380, Math.PI, 0.7);
     sfx.dash();
     updateDashBtn();
   }
@@ -823,16 +910,19 @@
   }
 
   function addCombo(amount, feverGain = 0, dashBoost = 0) {
+    const prevCombo = combo;
     comboFrac += amount;
     while (comboFrac >= 1) {
       comboFrac -= 1;
       combo += 1;
       if (combo > runStats.maxCombo) runStats.maxCombo = combo;
     }
+    if (combo > prevCombo) hudPop.combo = 1;
     comboTimer = 3.4;
     if (dashBoost > 0) dashCharges = Math.min(2, dashCharges + dashBoost);
     if (feverGain > 0 && feverTimer <= 0) {
       fever = Math.min(100, fever + feverGain);
+      hudPop.fever = Math.max(hudPop.fever, 0.7);
       if (fever >= 100) activateFever();
     }
     updateDashBtn();
@@ -843,18 +933,27 @@
     feverTimer = 6.2;
     runStats.fevers += 1;
     dashCharges = 2;
-    shake = 10;
-    flash = 0.22;
+    shake = 13;
+    flash = 0.28;
+    hitStop = 0.045;
+    impactTimer = 0.055;
+    impactStyle = 'gold';
+    rgbSplit = 7;
+    hudPop.fever = 1.3;
+    kickCamera(-160, -80, 0.055, 0.02);
     sfx.fever();
-    shockwaves.push({ x: player.x, y: player.y - 34, r: 14, maxR: 160, life: 0.45, max: 0.45, c: '#facc15' });
-    floatTexts.push({ x: W / 2, y: 112, text: '🔥 狂热模式！无敌冲锋 x2 🔥', life: 1.8, big: true, color: '#fde047' });
+    shockwaves.push({ x: player.x, y: player.y - 34, r: 14, maxR: 220, life: 0.5, max: 0.5, c: '#facc15' });
+    shockwaves.push({ x: player.x, y: player.y - 34, r: 8, maxR: 135, life: 0.36, max: 0.36, c: '#ffffff' });
+    spawnSparks(player.x, player.y - 34, '#fde047', 28, 460);
+    floatTexts.push({ x: W / 2, y: 112, text: '🔥 狂热模式！无敌冲锋 x2 🔥', life: 1.8, max: 1.8, big: true, color: '#fde047', pop: 1.45 });
     checkMissions();
   }
 
   function addBonus(base, x, y, label, color = '#fff3a0') {
     const pts = Math.round(base * getScoreMultiplier());
     bonusScore += pts;
-    floatTexts.push({ x, y, text: label ? `${label} +${pts}` : `+${pts}`, life: 0.85, color });
+    hudPop.score = Math.min(1.2, hudPop.score + (base >= 80 ? 0.95 : 0.45));
+    floatTexts.push({ x, y, text: label ? `${label} +${pts}` : `+${pts}`, life: 0.9, max: 0.9, color, pop: label ? 1.42 : 1.22, vx: rand(-22, 22) });
   }
 
   function checkMissions() {
@@ -866,7 +965,7 @@
         completedThisRun.push(m);
         persist();
         sfx.mission();
-        floatTexts.push({ x: W / 2, y: 158, text: `🎯 任务完成：${m.text} (+${m.reward}🪙)`, life: 2.2, banner: true });
+        floatTexts.push({ x: W / 2, y: 158, text: `🎯 任务完成：${m.text} (+${m.reward}🪙)`, life: 2.2, max: 2.2, banner: true, pop: 1.25 });
       }
     }
   }
@@ -875,21 +974,31 @@
   function triggerShieldSave(reason, hitObs = null) {
     player.shield = false;
     player.invuln = 1.5;
-    hitStop = 0.055;
-    shake = 12;
+    hitStop = 0.06;
+    impactTimer = 0.05;
+    impactStyle = 'cyan';
+    rgbSplit = 8;
+    triggerSlowmo(0.12, 0.35);
+    shake = 14;
+    kickCamera(200, -70, 0.05, -0.025);
     sfx.shieldBreak();
-    shockwaves.push({ x: player.x, y: player.y - 34, r: 16, maxR: 150, life: 0.4, max: 0.4, c: '#38bdf8' });
+    shockwaves.push({ x: player.x, y: player.y - 34, r: 16, maxR: 185, life: 0.44, max: 0.44, c: '#38bdf8' });
+    shockwaves.push({ x: player.x, y: player.y - 34, r: 10, maxR: 110, life: 0.3, max: 0.3, c: '#e0f2fe' });
     for (let i = 0; i < 22; i++) {
       particles.push({ x: player.x, y: player.y - 34, vx: rand(-280, 280), vy: rand(-280, 140), life: 0.55, max: 0.55, c: '#7dd3fc', r: rand(2.5, 5) });
     }
-    // 震碎周边障碍
+    spawnSparks(player.x, player.y - 34, '#38bdf8', 24, 440);
+    // 震碎周边障碍并生成几何碎片
     for (const o of obstacles) {
       if (o === hitObs || Math.abs((o.x + o.w / 2) - player.x) < 150) {
-        if (o.type !== 'spring') o.dead = true;
+        if (o.type !== 'spring') {
+          spawnObstacleShatter(o, '#38bdf8');
+          o.dead = true;
+        }
       }
     }
     obstacles = obstacles.filter(o => !o.dead);
-    floatTexts.push({ x: player.x, y: player.y - 84, text: reason, life: 1.2, color: '#38bdf8' });
+    floatTexts.push({ x: player.x, y: player.y - 84, text: reason, life: 1.2, max: 1.2, color: '#38bdf8', pop: 1.4 });
   }
 
   function gameOver() {
@@ -899,8 +1008,12 @@
     player.vy = Math.min(player.vy, -520);
     player.onGround = false;
     player.onPlatform = null;
-    shake = 16; flash = 0.3; hitStop = 0.06;
+    shake = 18; flash = 0.34; hitStop = 0.075;
+    impactTimer = 0.06; impactStyle = 'invert'; rgbSplit = 10;
+    kickCamera(240, -110, 0.06, -0.032);
     sfx.hit();
+    shockwaves.push({ x: player.x, y: player.y - 35, r: 12, maxR: 140, life: 0.42, max: 0.42, c: '#ef4444' });
+    spawnSparks(player.x, player.y - 35, '#fb923c', 26, 460);
     for (let i = 0; i < 28; i++) {
       particles.push({ x: player.x, y: player.y - 35, vx: rand(-320, 320), vy: rand(-420, 120), life: 0.85, max: 0.85, c: pick(['#ef4444', '#f97316', '#fde047']), r: rand(2, 5.5) });
     }
@@ -1123,6 +1236,105 @@
       particles.push({ x: x + rand(-12, 12), y: y + rand(-12, 12), vx: rand(-120, 340), vy: rand(-340, 80), life: rand(0.4, 0.72), max: 0.72, c: color, r: rand(2.5, 5.5) });
     }
   }
+  function spawnSparks(x, y, color, count = 12, maxSpd = 380, baseAng = null, spread = Math.PI * 2) {
+    for (let i = 0; i < count; i++) {
+      const ang = baseAng === null ? rand(0, Math.PI * 2) : baseAng + rand(-spread / 2, spread / 2);
+      const spd = rand(maxSpd * 0.38, maxSpd);
+      sparks.push({
+        x: x + rand(-6, 6), y: y + rand(-6, 6),
+        vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+        life: rand(0.18, 0.36), max: 0.36, c: color, w: rand(1.6, 3.2)
+      });
+    }
+  }
+  function spawnObstacleShatter(o, accentCol = null) {
+    const cx = o.x + o.w / 2, cy = o.y + Math.min(o.h, 70) / 2;
+    shockwaves.push({ x: cx, y: cy, r: 8, maxR: 86, life: 0.26, max: 0.26, c: accentCol || '#fde047' });
+    slashWaves.push({ x: cx + 8, y: cy, r: 14, maxR: 78, life: 0.22, max: 0.22, c: accentCol || '#ffffff', ang: rand(-0.25, 0.25), span: 1.5, thick: 6 });
+
+    if (o.type === 'box' && !o.tall) {
+      for (let i = 0; i < 9; i++) {
+        debris.push({
+          shape: 'plank', x: cx + rand(-12, 12), y: cy + rand(-14, 14),
+          w: rand(13, 26), h: rand(5, 8.5),
+          vx: rand(40, 460), vy: rand(-390, -30),
+          rot: rand(0, 6.28), rotV: rand(-18, 18), grav: 1380, bounce: 0.42,
+          c: pick(['#e59a46', '#d97706', '#b45309']), border: '#5c2d06',
+          life: rand(0.55, 0.88), max: 0.88
+        });
+      }
+      spawnSparks(cx, cy, accentCol || '#fbbf24', 18, 440, -0.18, 1.9);
+      burstDebris(cx, cy, '#f59e0b', 10);
+    } else if (o.type === 'hurdle') {
+      for (let i = 0; i < 8; i++) {
+        debris.push({
+          shape: 'plank', x: cx + rand(-6, 6), y: o.y + rand(4, o.h - 4),
+          w: rand(14, 24), h: 6,
+          vx: rand(60, 470), vy: rand(-360, -20),
+          rot: rand(0, 6.28), rotV: rand(-20, 20), grav: 1350, bounce: 0.45,
+          c: i % 2 === 0 ? '#ef4444' : '#f8fafc', border: '#7f1d1d',
+          life: rand(0.5, 0.82), max: 0.82
+        });
+      }
+      spawnSparks(cx, cy, accentCol || '#fca5a5', 16, 420, -0.15, 1.8);
+    } else if (o.type === 'bird') {
+      const cols = o.high ? ['#c084fc', '#9333ea', '#f3e8ff'] : ['#fb923c', '#f97316', '#fde047'];
+      for (let i = 0; i < 12; i++) {
+        debris.push({
+          shape: 'feather', x: cx + rand(-12, 12), y: cy + rand(-8, 8),
+          w: rand(10, 16), h: rand(3.5, 5.5),
+          vx: rand(-160, 280), vy: rand(-260, 60),
+          rot: rand(0, 6.28), rotV: rand(-9, 9), grav: 320, drag: 3.2, sway: rand(0, 6.28),
+          c: pick(cols), life: rand(0.6, 0.95), max: 0.95
+        });
+      }
+      spawnSparks(cx, cy, accentCol || cols[0], 14, 340);
+    } else {
+      for (let i = 0; i < 9; i++) {
+        debris.push({
+          shape: 'shard', x: cx + rand(-10, 10), y: cy + rand(-14, 14),
+          r: rand(5, 9.5), vx: rand(20, 440), vy: rand(-380, 20),
+          rot: rand(0, 6.28), rotV: rand(-16, 16), grav: 1450, bounce: 0.38,
+          c: pick(['#cbd5e1', '#64748b', accentCol || '#fde047']),
+          life: rand(0.5, 0.8), max: 0.8
+        });
+      }
+      spawnSparks(cx, cy, accentCol || '#fde047', 18, 450);
+    }
+  }
+  function spawnGroundSlam(x, y, onPlat = false) {
+    const b = getBiome();
+    player.squashX = 1.42; player.squashY = 0.66;
+    shake = Math.max(shake, 8.5);
+    rgbSplit = Math.max(rgbSplit, 3.5);
+    kickCamera(0, -170, 0.025, 0);
+    sfx.slam();
+    shockwaves.push({ x, y: y - 2, r: 8, maxR: 96, life: 0.28, max: 0.28, c: onPlat ? '#7dd3fc' : '#fde68a', ellipY: 0.28 });
+    for (let i = 0; i < 14; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      particles.push({
+        x: x + side * rand(4, 18), y: y - 2,
+        vx: side * rand(90, 310), vy: rand(-120, -15),
+        life: 0.42, max: 0.42, c: onPlat ? '#dbeafe' : b.groundTop, r: rand(2.5, 5)
+      });
+    }
+    for (let i = 0; i < 7; i++) {
+      debris.push({
+        shape: 'shard', x: x + rand(-14, 14), y: y - 4,
+        r: rand(3.5, 6.5), vx: rand(-220, 240), vy: rand(-310, -110),
+        rot: rand(0, 6.28), rotV: rand(-16, 16), grav: 1500, bounce: 0.45,
+        c: onPlat ? '#94a3b8' : b.groundEdge, life: rand(0.42, 0.68), max: 0.68
+      });
+    }
+    spawnSparks(x, y - 3, onPlat ? '#38bdf8' : '#fbbf24', 12, 320, -Math.PI / 2, 2.3);
+    if (!onPlat) {
+      const branches = Array.from({ length: 5 }, (_, i) => ({
+        dx1: (i - 2) * rand(9, 15), dy1: rand(4, 10),
+        dx2: (i - 2) * rand(18, 28), dy2: rand(10, 22)
+      }));
+      groundCracks.push({ x, y, life: 1.1, max: 1.1, branches });
+    }
+  }
 
   // ====== 碰撞与几何辅助 ======
   function playerBox() {
@@ -1151,12 +1363,47 @@
   // ====== 主更新循环 ======
   let afterimageTimer = 0;
 
-  function update(dt) {
+  function update(rawDt) {
+    // 真实帧时间驱动镜头弹簧、色差、打击闪帧、转场与果冻UI（顿帧期间依然丝滑）
+    if (impactTimer > 0) impactTimer = Math.max(0, impactTimer - rawDt);
+    if (rgbSplit > 0) rgbSplit = Math.max(0, rgbSplit - rawDt * 22);
+    if (biomeBlend < 1) biomeBlend = Math.min(1, biomeBlend + rawDt * 0.85);
+    if (biomeWave > 0) biomeWave = Math.max(0, biomeWave - rawDt * 1.15);
+    hudPop.score = Math.max(0, hudPop.score - rawDt * 4.5);
+    hudPop.combo = Math.max(0, hudPop.combo - rawDt * 4.2);
+    hudPop.fever = Math.max(0, hudPop.fever - rawDt * 3.8);
+
+    // 相机弹簧阻尼与动态推拉视角
+    camKickX += camKickVx * rawDt;
+    camKickY += camKickVy * rawDt;
+    camKickVx += (-camKickX * 210 - camKickVx * 20) * rawDt;
+    camKickVy += (-camKickY * 210 - camKickVy * 20) * rawDt;
+
+    const highAir = !player.dead && player.y < GROUND - 95;
+    const speedZoom = !player.dead ? clamp((speed - 440) / 13000, 0, 0.022) : 0;
+    const targetZoom = player.dead ? 1.02
+      : (dashTimer > 0 ? 1.052 : (feverTimer > 0 ? 1.032 : (highAir ? 0.945 : 1 + speedZoom)));
+    camZoom += (targetZoom - camZoom) * Math.min(1, rawDt * (dashTimer > 0 ? 14 : 6.5));
+
+    const targetTilt = player.dead ? 0 : (dashTimer > 0 ? 0.015 : (feverTimer > 0 ? 0.009 : 0));
+    camTilt += (targetTilt - camTilt) * Math.min(1, rawDt * 10);
+
+    const targetPanY = (!player.dead && player.y < GROUND - 80) ? clamp((GROUND - 80 - player.y) * 0.24, 0, 28) : 0;
+    camPanY += (targetPanY - camPanY) * Math.min(1, rawDt * 7);
+
     if (hitStop > 0) {
-      hitStop = Math.max(0, hitStop - dt);
-      shake = Math.max(0, shake - dt * 28);
+      hitStop = Math.max(0, hitStop - rawDt);
+      shake = Math.max(0, shake - rawDt * 28);
       return;
     }
+
+    if (slowmoTimer > 0) {
+      slowmoTimer = Math.max(0, slowmoTimer - rawDt);
+      if (slowmoTimer <= 0) timeScale += (1 - timeScale) * Math.min(1, rawDt * 14);
+    } else if (timeScale < 0.999) {
+      timeScale = Math.min(1, timeScale + rawDt * 8.5);
+    }
+    const dt = rawDt * timeScale;
 
     time += dt;
     const p = player;
@@ -1169,13 +1416,17 @@
       runStats.dist = distance / 50;
       score = (distance / 10) * diff.scoreMul + bonusScore;
 
-      // 升级与场景切换（约每 190 米切换一个新场景）
+      // 升级与场景切换（约每 190 米丝滑过渡到新场景）
       const calcLevel = 1 + Math.floor(distance / 9500);
       if (calcLevel > level) {
+        prevBiomeIdx = (level - 1) % BIOMES.length;
         level = calcLevel;
-        const b = getBiome();
+        biomeBlend = 0;
+        biomeWave = 1;
+        const b = BIOMES[(level - 1) % BIOMES.length];
         sfx.level();
-        floatTexts.push({ x: W / 2, y: 112, text: `${b.icon} 进入 ${b.name} · Lv.${level}`, life: 2.0, big: true, color: '#fde047' });
+        kickCamera(-90, 0, 0.025, 0.01);
+        floatTexts.push({ x: W / 2, y: 112, text: `${b.icon} 进入 ${b.name} · Lv.${level}`, life: 2.0, max: 2.0, big: true, color: '#fde047', pop: 1.4 });
       }
 
       // 计时器与能量回复
@@ -1281,9 +1532,11 @@
       const wantSlide = downHeld && dashTimer <= 0;
 
       if (p.onGround) {
+        p.fastFalling = false;
         if (wantSlide && !p.sliding) {
           p.sliding = true;
-          p.squashX = 1.2; p.squashY = 0.82;
+          p.squashX = 1.22; p.squashY = 0.80;
+          dust(p.x + 8, p.y, 5);
           sfx.slide();
         }
         if (!wantSlide && p.sliding) {
@@ -1293,12 +1546,18 @@
         }
       } else {
         p.sliding = false;
-        if (wantSlide && p.vy > -220) p.vy += GRAVITY * 1.75 * dt;
+        if (wantSlide && p.vy > -220) {
+          p.vy += GRAVITY * 1.75 * dt;
+          if (p.vy > 480) p.fastFalling = true;
+        } else if (!wantSlide) {
+          p.fastFalling = false;
+        }
       }
 
       if (dashTimer > 0) {
         p.vy = 0;
         p.onGround = false;
+        p.fastFalling = false;
       } else {
         const g = (p.holdJump && p.vy < 0) ? GRAVITY * 0.84 : GRAVITY;
         if (!p.onGround) {
@@ -1316,13 +1575,19 @@
             }
           }
           if (landedPlat) {
+            const slammed = p.fastFalling && p.vy > 520;
             p.y = landedPlat.y;
             p.vy = 0;
             p.onGround = true;
             p.onPlatform = landedPlat;
             p.jumps = 0;
-            p.squashX = 1.18; p.squashY = 0.84;
-            dust(p.x, p.y, 6, '#dbeafe');
+            p.fastFalling = false;
+            if (slammed) {
+              spawnGroundSlam(p.x, p.y, true);
+            } else {
+              p.squashX = 1.18; p.squashY = 0.84;
+              dust(p.x, p.y, 6, '#dbeafe');
+            }
             if (jumpBuffer > 0) triggerJump();
           } else {
             const pit = overPit(p.x);
@@ -1330,13 +1595,19 @@
               if (pit) {
                 p.falling = true;
               } else {
+                const slammed = p.fastFalling && p.vy > 520;
                 p.y = GROUND;
                 p.vy = 0;
                 p.onGround = true;
                 p.onPlatform = null;
                 p.jumps = 0;
-                p.squashX = 1.18; p.squashY = 0.84;
-                dust(p.x, GROUND, 6);
+                p.fastFalling = false;
+                if (slammed) {
+                  spawnGroundSlam(p.x, GROUND, false);
+                } else {
+                  p.squashX = 1.18; p.squashY = 0.84;
+                  dust(p.x, GROUND, 6);
+                }
                 if (jumpBuffer > 0) triggerJump();
               }
             }
@@ -1346,7 +1617,9 @@
           if (p.falling && p.y > GROUND + 26) {
             if (feverTimer > 0) {
               p.y = GROUND - 6; p.vy = -880; p.falling = false; p.jumps = 1;
-              floatTexts.push({ x: p.x, y: GROUND - 60, text: '🔥 狂热腾空!', life: 1.0, color: '#fde047' });
+              kickCamera(0, 130, -0.02, 0);
+              shockwaves.push({ x: p.x, y: GROUND, r: 10, maxR: 90, life: 0.3, max: 0.3, c: '#fde047', ellipY: 0.35 });
+              floatTexts.push({ x: p.x, y: GROUND - 60, text: '🔥 狂热腾空!', life: 1.0, max: 1.0, color: '#fde047', pop: 1.35 });
               sfx.spring();
             } else if (p.shield) {
               p.y = GROUND - 6; p.vy = -880; p.falling = false; p.jumps = 1;
@@ -1373,21 +1646,32 @@
       }
 
       p.runPhase += dt * (speed / 36);
-      if (p.onGround && Math.random() < dt * (p.sliding ? 32 : 9)) {
+      if (p.onGround && Math.random() < dt * (p.sliding ? 34 : 10)) {
         dust(p.x - 8, p.y, 1, biome.style === 'aurora' ? '#e2e8f0' : '#c9a878');
+        if (p.sliding && Math.random() < 0.45) {
+          spawnSparks(p.x - 12, p.y - 2, '#fde68a', 1, 180, Math.PI - 0.35, 0.5);
+        }
+      }
+      // 狂热模式脚底烈焰尾迹
+      if (feverTimer > 0 && Math.random() < dt * 36) {
+        particles.push({
+          x: p.x - rand(4, 18), y: p.y - rand(2, 24),
+          vx: rand(-180, -40), vy: rand(-130, -20),
+          life: 0.34, max: 0.34, c: pick(['#fde047', '#f97316', '#ef4444']), r: rand(2.2, 4.8)
+        });
       }
 
-      // 残影生成（冲刺 / 狂热 / 二段跳 / 特殊皮肤）
+      // 残影生成（冲刺 / 狂热 / 二段跳 / 速降 / 特殊皮肤）
       const skin = getSkin();
-      const wantTrail = dashTimer > 0 || feverTimer > 0 || (p.jumps === 2 && p.vy < 0) || (skin.id === 'blaze' || skin.id === 'aurora');
+      const wantTrail = dashTimer > 0 || feverTimer > 0 || p.fastFalling || (p.jumps === 2 && p.vy < 0) || (skin.id === 'blaze' || skin.id === 'aurora');
       afterimageTimer -= dt;
       if (wantTrail && afterimageTimer <= 0) {
-        afterimageTimer = (dashTimer > 0 || feverTimer > 0) ? 0.028 : 0.06;
+        afterimageTimer = (dashTimer > 0 || feverTimer > 0) ? 0.025 : 0.055;
         afterimages.push({
           x: p.x, y: p.y, sliding: p.sliding, onGround: p.onGround,
           dashing: dashTimer > 0, runPhase: p.runPhase, vy: p.vy, jumps: p.jumps,
           life: 0.22, max: 0.22,
-          color: feverTimer > 0 ? 'rgba(250,204,21,.55)' : (dashTimer > 0 ? 'rgba(56,189,248,.6)' : skin.trail)
+          color: feverTimer > 0 ? 'rgba(250,204,21,.55)' : (dashTimer > 0 ? 'rgba(56,189,248,.6)' : (p.fastFalling ? 'rgba(251,191,36,.48)' : skin.trail))
         });
       }
 
@@ -1396,17 +1680,39 @@
         particles.push({ x: p.x - 10, y: p.y - rand(18, 56), vx: rand(-120, -30), vy: rand(-60, 20), life: 0.3, max: 0.3, c: pick(['#f97316', '#fde047']), r: rand(1.8, 3.6) });
       }
 
-      // 头巾飘动物理
-      const anchorX = p.sliding ? p.x + 8 : p.x - 4;
-      const anchorY = p.sliding ? p.y - 20 : p.y - 61;
+      // 流光眼眸尾迹采样（冲刺 / 狂热 / 高连击 / 发光皮肤）
+      let ex = p.x + 7, ey = p.y - 61;
+      if (dashTimer > 0) { ex = p.x + 18; ey = p.y - 45; }
+      else if (p.sliding) { ex = p.x + 18; ey = p.y - 17; }
+      else if (!p.onGround) {
+        if (p.jumps === 2 && p.vy < 0) {
+          const rot = (p.vy / DJUMP_V) * Math.PI * 2;
+          ex = p.x + Math.sin(rot) * 25 + Math.cos(rot) * 4;
+          ey = p.y - 35 - Math.cos(rot) * 25 + Math.sin(rot) * 4;
+        } else {
+          ex = p.x + 4; ey = p.y - 61;
+        }
+      } else {
+        ey = p.y - 61 - Math.abs(Math.sin(p.runPhase)) * 3;
+      }
+      const eyeActive = dashTimer > 0 || feverTimer > 0 || combo >= 4 || skin.glow !== null;
+      if (eyeActive) {
+        const eyeCol = feverTimer > 0 ? '#fde047' : (dashTimer > 0 ? '#38bdf8' : (skin.glow === 'rainbow' ? resolveRainbow(60) : (skin.glow || '#ef4444')));
+        eyeTrail.push({ x: ex, y: ey, life: 0.19, max: 0.19, c: eyeCol });
+        if (eyeTrail.length > 18) eyeTrail.shift();
+      }
+
+      // 丝带头巾飘动物理（8节柔顺约束）
+      const anchorX = dashTimer > 0 ? p.x + 6 : (p.sliding ? p.x + 8 : p.x - 3);
+      const anchorY = dashTimer > 0 ? p.y - 42 : (p.sliding ? p.y - 19 : p.y - 59);
       p.scarfPts[0].x = anchorX; p.scarfPts[0].y = anchorY;
       for (let i = 1; i < p.scarfPts.length; i++) {
         const prev = p.scarfPts[i - 1], cur = p.scarfPts[i];
-        cur.x -= scroll * dt * 0.45;
-        cur.y += Math.sin(time * 24 + i * 1.1) * 35 * dt;
+        cur.x -= scroll * dt * 0.52;
+        cur.y += Math.sin(time * 26 - i * 0.85) * (28 + i * 4) * dt;
         const dx = cur.x - prev.x, dy = cur.y - prev.y;
         const d = Math.hypot(dx, dy) || 1;
-        const segLen = 7.5;
+        const segLen = 6.2;
         if (d > segLen) {
           cur.x = prev.x + (dx / d) * segLen;
           cur.y = prev.y + (dy / d) * segLen;
@@ -1426,10 +1732,14 @@
             p.onGround = false;
             p.onPlatform = null;
             p.falling = false;
+            p.fastFalling = false;
             p.jumps = 0; // 允许在最高点再二段跳！
             p.sliding = false;
-            p.squashX = 0.76; p.squashY = 1.3;
+            p.squashX = 0.72; p.squashY = 1.35;
             o.anim = 1;
+            kickCamera(0, 150, -0.022, 0);
+            shockwaves.push({ x: o.x + o.w / 2, y: GROUND - 6, r: 8, maxR: 72, life: 0.28, max: 0.28, c: '#4ade80', ellipY: 0.34 });
+            spawnSparks(o.x + o.w / 2, GROUND - 8, '#fde047', 12, 320, -Math.PI / 2, 1.4);
             addCombo(1, 10, 0.25);
             addBonus(60, o.x + o.w / 2, o.y - 24, '🌀 弹射', '#4ade80');
             sfx.spring();
@@ -1445,13 +1755,16 @@
           o.dead = true;
           p.vy = -670;
           p.jumps = 0;
-          p.squashX = 1.22; p.squashY = 0.8;
-          hitStop = 0.04;
-          shake = Math.max(shake, 6);
+          p.fastFalling = false;
+          p.squashX = 1.26; p.squashY = 0.76;
+          hitStop = 0.042;
+          shake = Math.max(shake, 7);
+          rgbSplit = Math.max(rgbSplit, 3.5);
+          kickCamera(0, -135, 0.025, 0);
           runStats.stomps += 1;
           addCombo(1, 18, 0.45);
           addBonus(120, o.x + o.w / 2, o.y, '🦶 踩踏!', '#fbbf24');
-          burstDebris(o.x + o.w / 2, o.y + o.h / 2, o.high ? '#a855f7' : '#f97316', 16);
+          spawnObstacleShatter(o, '#fbbf24');
           sfx.stomp();
           checkMissions();
           continue;
@@ -1461,12 +1774,14 @@
           // 狂热模式：粉碎一切障碍！
           if (feverTimer > 0) {
             o.dead = true;
-            hitStop = 0.03;
-            shake = Math.max(shake, 8);
+            hitStop = 0.032;
+            shake = Math.max(shake, 9);
+            rgbSplit = Math.max(rgbSplit, 4.5);
+            kickCamera(-135, rand(-40, 40), 0.024, 0.012);
             runStats.smashes += 1;
             addCombo(1, 0, 0.2);
             addBonus(100, o.x + o.w / 2, o.y + 10, '🔥 粉碎!', '#fde047');
-            burstDebris(o.x + o.w / 2, o.y + Math.min(o.h, 50) / 2, '#facc15', 18);
+            spawnObstacleShatter(o, '#fde047');
             sfx.smash();
             checkMissions();
             continue;
@@ -1475,12 +1790,14 @@
           if (dashTimer > 0) {
             if (o.breakable) {
               o.dead = true;
-              hitStop = 0.04;
-              shake = Math.max(shake, 8);
+              hitStop = 0.042;
+              shake = Math.max(shake, 9.5);
+              rgbSplit = Math.max(rgbSplit, 5);
+              kickCamera(-150, rand(-35, 35), 0.028, 0.015);
               runStats.smashes += 1;
               addCombo(1, 16, 0.3);
               addBonus(100, o.x + o.w / 2, o.y + 10, '💥 破障!', '#38bdf8');
-              burstDebris(o.x + o.w / 2, o.y + o.h / 2, o.type === 'box' ? '#d97706' : '#f87171', 16);
+              spawnObstacleShatter(o, '#38bdf8');
               sfx.smash();
               checkMissions();
             }
@@ -1505,6 +1822,10 @@
               o.nearMissed = true;
               if (o.minDist > 0 && o.minDist <= 26) {
                 runStats.nearMiss += 1;
+                triggerSlowmo(0.085, 0.42);
+                kickCamera(-55, 0, 0.018, 0.008);
+                shockwaves.push({ x: p.x, y: p.y - 36, r: 8, maxR: 58, life: 0.24, max: 0.24, c: '#67e8f9' });
+                spawnSparks(p.x, p.y - 36, '#67e8f9', 12, 280);
                 addCombo(1, 15, 0.35);
                 addBonus(80, p.x + 12, p.y - 76, '⚡ 擦肩!', '#67e8f9');
                 for (let i = 0; i < 10; i++) {
@@ -1551,6 +1872,7 @@
           addCombo(0.35, 3.2, 0.05);
           addBonus(40, c.x, c.y - 8, '', '#fde047');
           sfx.coin(combo);
+          spawnSparks(c.x, c.y, '#fef08a', 5, 200);
           for (let i = 0; i < 6; i++) {
             particles.push({ x: c.x, y: c.y, vx: rand(-120, 120), vy: rand(-160, 40), life: 0.36, max: 0.36, c: '#fde047', r: rand(2, 3.2) });
           }
@@ -1566,16 +1888,19 @@
           pw.got = true;
           runStats.powerups += 1;
           sfx.powerup();
-          shockwaves.push({ x: pw.x, y: py, r: 8, maxR: 60, life: 0.32, max: 0.32, c: '#ffffff' });
+          kickCamera(0, -45, 0.016, 0);
+          const pCol = pw.kind === 'shield' ? '#38bdf8' : (pw.kind === 'magnet' ? '#f472b6' : '#fde047');
+          shockwaves.push({ x: pw.x, y: py, r: 8, maxR: 72, life: 0.34, max: 0.34, c: pCol });
+          spawnSparks(pw.x, py, pCol, 14, 300);
           if (pw.kind === 'shield') {
             if (p.shield) addBonus(150, pw.x, py - 10, '🛡️ 护盾充能', '#38bdf8');
-            else { p.shield = true; floatTexts.push({ x: pw.x, y: py - 14, text: '🛡️ 获得护盾!', life: 1.0, color: '#38bdf8' }); }
+            else { p.shield = true; floatTexts.push({ x: pw.x, y: py - 14, text: '🛡️ 获得护盾!', life: 1.0, max: 1.0, color: '#38bdf8', pop: 1.35 }); }
           } else if (pw.kind === 'magnet') {
             p.magnetTimer = 9.0;
-            floatTexts.push({ x: pw.x, y: py - 14, text: '🧲 金币磁铁!', life: 1.0, color: '#f472b6' });
+            floatTexts.push({ x: pw.x, y: py - 14, text: '🧲 金币磁铁!', life: 1.0, max: 1.0, color: '#f472b6', pop: 1.35 });
           } else if (pw.kind === 'double') {
             p.doubleTimer = 9.0;
-            floatTexts.push({ x: pw.x, y: py - 14, text: '✨ 双倍积分!', life: 1.0, color: '#fde047' });
+            floatTexts.push({ x: pw.x, y: py - 14, text: '✨ 双倍积分!', life: 1.0, max: 1.0, color: '#fde047', pop: 1.35 });
           }
           checkMissions();
         }
@@ -1585,23 +1910,100 @@
       checkMissions();
     }
 
-    // 粒子、残影、冲击波、飘字
+    // 粒子、几何碎片、拉丝火花、冲击弧、裂纹、眼尾迹、前景剪影、速度线与飘字
     for (const pa of particles) {
       pa.life -= dt; pa.x += pa.vx * dt; pa.y += pa.vy * dt; pa.vy += 620 * dt;
       pa.x -= scroll * dt * 0.28;
     }
     particles = particles.filter(pa => pa.life > 0);
 
+    for (const db of debris) {
+      db.life -= dt;
+      if (db.drag) {
+        db.vx -= db.vx * db.drag * dt;
+        db.vy += (db.grav || 300) * dt;
+        db.sway += dt * 9;
+        db.x += (db.vx + Math.sin(db.sway) * 55) * dt - scroll * dt * 0.35;
+        db.y += db.vy * dt;
+        db.rot += db.rotV * dt * 0.5;
+      } else {
+        db.vy += (db.grav || 1350) * dt;
+        db.x += db.vx * dt - scroll * dt * 0.45;
+        db.y += db.vy * dt;
+        db.rot += db.rotV * dt;
+        if (db.bounce && db.y > GROUND - 3 && db.vy > 0 && !overPit(db.x)) {
+          db.y = GROUND - 3;
+          db.vy = -db.vy * db.bounce;
+          db.vx *= 0.78;
+          db.rotV *= 0.72;
+        }
+      }
+    }
+    debris = debris.filter(db => db.life > 0);
+
+    for (const sp of sparks) {
+      sp.life -= dt;
+      sp.x += sp.vx * dt - scroll * dt * 0.25;
+      sp.y += sp.vy * dt;
+      sp.vx *= Math.max(0, 1 - dt * 5.5);
+      sp.vy = sp.vy * Math.max(0, 1 - dt * 5.5) + 320 * dt;
+    }
+    sparks = sparks.filter(sp => sp.life > 0);
+
+    for (const sl of slashWaves) {
+      sl.life -= dt;
+      sl.r = sl.maxR * (1 - Math.pow(sl.life / sl.max, 1.6));
+      sl.x -= scroll * dt * 0.18;
+    }
+    slashWaves = slashWaves.filter(sl => sl.life > 0);
+
+    for (const gc of groundCracks) {
+      gc.life -= dt;
+      gc.x -= scroll * dt;
+    }
+    groundCracks = groundCracks.filter(gc => gc.life > 0 && gc.x > -80);
+
+    for (const et of eyeTrail) {
+      et.life -= dt;
+      et.x -= scroll * dt * 0.72;
+    }
+    eyeTrail = eyeTrail.filter(et => et.life > 0);
+
+    for (const fg of fgProps) {
+      fg.x -= scroll * dt * 2.15;
+      if (fg.x + fg.w < -80) {
+        fg.x = W + rand(60, 260);
+        fg.w = rand(24, 54);
+        fg.h = rand(20, 42);
+        fg.seed = Math.random();
+      }
+    }
+
+    const lineBoost = dashTimer > 0 ? 1.8 : (feverTimer > 0 ? 1.45 : 1);
+    for (const sl of speedLines) {
+      sl.x -= sl.spd * lineBoost * dt;
+      if (sl.x + sl.len < -40) {
+        sl.x = W + rand(20, 240);
+        sl.y = rand(8, GROUND - 12);
+        sl.len = rand(50, 145) * lineBoost;
+      }
+    }
+
     for (const af of afterimages) { af.life -= dt; af.x -= scroll * dt * 0.5; }
     afterimages = afterimages.filter(af => af.life > 0);
 
     for (const sw of shockwaves) {
       sw.life -= dt;
-      sw.r = sw.maxR * (1 - sw.life / sw.max);
+      sw.r = sw.maxR * (1 - Math.pow(sw.life / sw.max, 1.5));
     }
     shockwaves = shockwaves.filter(sw => sw.life > 0);
 
-    for (const f of floatTexts) { f.life -= dt; f.y -= dt * (f.big || f.banner ? 12 : 48); }
+    for (const f of floatTexts) {
+      f.life -= dt;
+      f.y -= dt * (f.big || f.banner ? 12 : 52);
+      if (f.vx) { f.x += f.vx * dt; f.vx *= Math.max(0, 1 - dt * 6); }
+      if (f.pop && f.pop > 1) f.pop = Math.max(1, f.pop - dt * 4.2);
+    }
     floatTexts = floatTexts.filter(f => f.life > 0);
 
     shake = Math.max(0, shake - dt * 42);
@@ -1613,16 +2015,17 @@
   // ====== 场景与对象绘制 ======
   function drawBackground() {
     const b = getBiome();
-    const sky = ctx.createLinearGradient(0, 0, 0, GROUND);
+    const PAD = 96;
+    const sky = ctx.createLinearGradient(0, -PAD, 0, GROUND);
     sky.addColorStop(0, b.skyTop);
     sky.addColorStop(1, b.skyBot);
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(-PAD, -PAD, W + PAD * 2, H + PAD * 2);
 
     // 狂热模式背景微光脉冲
     if (feverTimer > 0) {
-      ctx.fillStyle = `rgba(250, 204, 21, ${0.08 + Math.sin(time * 16) * 0.04})`;
-      ctx.fillRect(0, 0, W, GROUND);
+      ctx.fillStyle = `rgba(250, 204, 21, ${0.09 + Math.sin(time * 16) * 0.04})`;
+      ctx.fillRect(-PAD, -PAD, W + PAD * 2, GROUND + PAD);
     }
 
     // 星空（霓虹夜城 & 极光雪原）
@@ -1639,13 +2042,13 @@
       for (let band = 0; band < 2; band++) {
         ctx.beginPath();
         const baseY = 62 + band * 34;
-        ctx.moveTo(0, baseY);
-        for (let x = 0; x <= W; x += 24) {
+        ctx.moveTo(-PAD, baseY);
+        for (let x = -PAD; x <= W + PAD; x += 24) {
           const y = baseY + Math.sin(x * 0.01 + time * 1.5 + band) * 18 + Math.cos(x * 0.02 - time) * 8;
           ctx.lineTo(x, y);
         }
-        ctx.lineTo(W, baseY + 46);
-        ctx.lineTo(0, baseY + 46);
+        ctx.lineTo(W + PAD, baseY + 46);
+        ctx.lineTo(-PAD, baseY + 46);
         ctx.closePath();
         const ag = ctx.createLinearGradient(0, baseY - 20, 0, baseY + 50);
         ag.addColorStop(0, band === 0 ? 'rgba(52,211,153,0)' : 'rgba(167,139,250,0)');
@@ -1659,7 +2062,7 @@
     // 太阳 / 月亮
     const sx = W - 126, sy = b.style === 'city' ? 128 : 76;
     ctx.fillStyle = b.sunGlow;
-    ctx.beginPath(); ctx.arc(sx, sy, 56, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(sx, sy, 58 + Math.sin(time * 3) * 3, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = b.sunColor;
     ctx.beginPath(); ctx.arc(sx, sy, 32, 0, Math.PI * 2); ctx.fill();
     if (b.style === 'neon') {
@@ -1704,16 +2107,17 @@
   }
 
   function drawHills(off, baseY, amp, period, color, jagged = false) {
+    const PAD = 96;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(0, GROUND);
+    ctx.moveTo(-PAD, GROUND);
     const step = jagged ? 22 : 12;
-    for (let x = 0; x <= W + step; x += step) {
+    for (let x = -PAD; x <= W + PAD + step; x += step) {
       const t = (x + off) / period;
       const y = baseY - Math.abs(Math.sin(t)) * amp * 0.62 - Math.sin(t * 2.3) * amp * 0.22;
       ctx.lineTo(x, y);
     }
-    ctx.lineTo(W, GROUND);
+    ctx.lineTo(W + PAD, GROUND);
     ctx.closePath();
     ctx.fill();
   }
@@ -1722,7 +2126,7 @@
     ctx.fillStyle = color;
     const startIdx = Math.floor(off / bw);
     const shift = -(off % bw);
-    for (let i = -1; i < W / bw + 2; i++) {
+    for (let i = -2; i < W / bw + 4; i++) {
       const idx = startIdx + i;
       const seed = Math.abs(Math.sin(idx * 12.9898) * 43758.5453) % 1;
       const h = 42 + seed * maxH;
@@ -1744,19 +2148,20 @@
 
   function drawGround() {
     const b = getBiome();
+    const PAD = 96;
     const segs = [];
-    let start = 0;
+    let start = -PAD;
     const sorted = [...pits].sort((a, c) => a.x - c.x);
     for (const pt of sorted) {
       if (pt.x > start) segs.push([start, pt.x]);
       start = Math.max(start, pt.x + pt.w);
     }
-    if (start < W) segs.push([start, W]);
+    if (start < W + PAD) segs.push([start, W + PAD]);
 
     // 深坑
     for (const pt of sorted) {
       if (b.style === 'volcano') {
-        const lg = ctx.createLinearGradient(0, GROUND, 0, H);
+        const lg = ctx.createLinearGradient(0, GROUND, 0, H + PAD);
         lg.addColorStop(0, '#3b0a0a');
         lg.addColorStop(0.55, '#c2410c');
         lg.addColorStop(1, '#facc15');
@@ -1764,44 +2169,106 @@
       } else {
         ctx.fillStyle = b.pitFill;
       }
-      ctx.fillRect(pt.x, GROUND, pt.w, H - GROUND);
+      ctx.fillRect(pt.x, GROUND, pt.w, H - GROUND + PAD);
       // 坑沿警示线
-      ctx.fillStyle = 'rgba(255,255,255,.15)';
-      ctx.fillRect(pt.x, GROUND, 3, H - GROUND);
-      ctx.fillRect(pt.x + pt.w - 3, GROUND, 3, H - GROUND);
+      ctx.fillStyle = 'rgba(255,255,255,.18)';
+      ctx.fillRect(pt.x, GROUND, 3, H - GROUND + PAD);
+      ctx.fillRect(pt.x + pt.w - 3, GROUND, 3, H - GROUND + PAD);
     }
 
     for (const [a, e] of segs) {
       ctx.fillStyle = b.groundFill;
-      ctx.fillRect(a, GROUND, e - a, H - GROUND);
+      ctx.fillRect(a, GROUND, e - a, H - GROUND + PAD);
       ctx.fillStyle = b.groundTop;
       ctx.fillRect(a, GROUND, e - a, 10);
       ctx.fillStyle = b.groundEdge;
       ctx.fillRect(a, GROUND + 10, e - a, 4);
     }
 
+    // 速降砸地裂纹
+    for (const gc of groundCracks) {
+      if (overPitRaw(gc.x)) continue;
+      ctx.save();
+      ctx.globalAlpha = clamp(gc.life / gc.max, 0, 1) * 0.75;
+      ctx.strokeStyle = b.style === 'neon' ? '#22d3ee' : 'rgba(15, 23, 42, .85)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (const br of gc.branches) {
+        ctx.moveTo(gc.x, GROUND + 2);
+        ctx.lineTo(gc.x + br.dx1, GROUND + 2 + br.dy1);
+        ctx.lineTo(gc.x + br.dx2, GROUND + 2 + br.dy2);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // 地面滚动纹理
     const off = distance % 64;
     if (b.style === 'neon') {
-      ctx.strokeStyle = 'rgba(6,182,212,.28)'; ctx.lineWidth = 1.5;
-      for (let x = -off; x < W; x += 64) {
+      ctx.strokeStyle = 'rgba(6,182,212,.32)'; ctx.lineWidth = 1.5;
+      for (let x = -off - 64; x < W + PAD; x += 64) {
         if (overPitRaw(x)) continue;
-        ctx.beginPath(); ctx.moveTo(x, GROUND + 14); ctx.lineTo(x - 16, H); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, GROUND + 14); ctx.lineTo(x - 16, H + PAD); ctx.stroke();
       }
     } else if (b.style === 'city') {
       ctx.fillStyle = 'rgba(251,191,36,.45)';
-      for (let x = -off; x < W; x += 64) {
+      for (let x = -off - 64; x < W + PAD; x += 64) {
         if (overPitRaw(x + 12)) continue;
         ctx.fillRect(x + 8, GROUND + 32, 26, 5);
       }
     } else {
       ctx.fillStyle = 'rgba(0,0,0,.14)';
-      for (let x = -off; x < W; x += 64) {
+      for (let x = -off - 64; x < W + PAD; x += 64) {
         if (overPitRaw(x + 10)) continue;
         ctx.fillRect(x + 10, GROUND + 28, 18, 4);
         ctx.fillRect(x + 42, GROUND + 50, 12, 4);
       }
     }
+  }
+
+  function drawForeground() {
+    const b = getBiome();
+    const baseY = H + 12;
+    ctx.save();
+    for (const fg of fgProps) {
+      if (b.style === 'neon') {
+        ctx.fillStyle = 'rgba(7, 10, 24, .68)';
+        roundRect(fg.x, baseY - fg.h, fg.w * 0.48, fg.h + 24, 4); ctx.fill();
+        ctx.fillStyle = fg.seed > 0.5 ? 'rgba(34, 211, 238, .55)' : 'rgba(236, 72, 153, .55)';
+        ctx.fillRect(fg.x + 3, baseY - fg.h + 4, 3, fg.h * 0.6);
+      } else if (b.style === 'city') {
+        ctx.fillStyle = 'rgba(15, 20, 34, .62)';
+        roundRect(fg.x, baseY - fg.h * 0.9, fg.w * 0.42, fg.h + 24, 5); ctx.fill();
+        ctx.fillStyle = 'rgba(251, 191, 36, .5)';
+        ctx.fillRect(fg.x + 2, baseY - fg.h * 0.9 + 5, fg.w * 0.42 - 4, 3);
+      } else if (b.style === 'volcano') {
+        ctx.fillStyle = 'rgba(24, 10, 10, .72)';
+        ctx.beginPath();
+        ctx.moveTo(fg.x - 8, baseY + 20);
+        ctx.lineTo(fg.x + fg.w * 0.35, baseY - fg.h);
+        ctx.lineTo(fg.x + fg.w * 0.85, baseY - fg.h * 0.55);
+        ctx.lineTo(fg.x + fg.w + 8, baseY + 20);
+        ctx.closePath(); ctx.fill();
+      } else if (b.style === 'aurora') {
+        ctx.fillStyle = 'rgba(186, 230, 253, .28)';
+        ctx.beginPath();
+        ctx.moveTo(fg.x, baseY + 20);
+        ctx.lineTo(fg.x + fg.w * 0.3, baseY - fg.h);
+        ctx.lineTo(fg.x + fg.w * 0.65, baseY + 20);
+        ctx.closePath(); ctx.fill();
+      } else {
+        // 草原近景掠影草丛
+        ctx.fillStyle = 'rgba(18, 46, 26, .55)';
+        for (let k = -1; k <= 1; k++) {
+          ctx.beginPath();
+          ctx.moveTo(fg.x + k * 9, baseY + 18);
+          ctx.quadraticCurveTo(fg.x + k * 12 - 8, baseY - fg.h * 0.6, fg.x + k * 15 - 14, baseY - fg.h + Math.abs(k) * 5);
+          ctx.quadraticCurveTo(fg.x + k * 12 + 2, baseY - fg.h * 0.5, fg.x + k * 9 + 9, baseY + 18);
+          ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
   }
   function overPitRaw(x) { return pits.some(pt => x > pt.x - 18 && x < pt.x + pt.w + 6); }
 
@@ -2002,7 +2469,19 @@
       for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
       ctx.stroke();
     };
-    const head = (hx, hy) => { ctx.beginPath(); ctx.arc(hx, hy, 9, 0, Math.PI * 2); ctx.stroke(); };
+    const head = (hx, hy) => {
+      ctx.beginPath(); ctx.arc(hx, hy, 9, 0, Math.PI * 2); ctx.stroke();
+      if (!opts.dead && opts.eyeColor) {
+        ctx.save();
+        ctx.fillStyle = opts.eyeColor;
+        ctx.shadowColor = opts.eyeColor;
+        ctx.shadowBlur = 8;
+        ctx.beginPath(); ctx.ellipse(hx + 4.2, hy - 1.2, 2.8, 1.6, -0.15, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(hx + 4.8, hy - 1.3, 1.1, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    };
 
     if (opts.dead) {
       ctx.translate(0, -35);
@@ -2068,17 +2547,40 @@
     }
     ctx.restore();
 
-    // 动态飘带头巾（世界坐标）
-    if (drawScarf && !opts.dead && player.scarfPts) {
+    // 锥形丝带飘动头巾（世界坐标）
+    if (drawScarf && !opts.dead && player.scarfPts && player.scarfPts.length >= 4) {
+      const pts = player.scarfPts;
+      const n = pts.length;
+      const widths = [2.2, 3.6, 4.5, 4.4, 3.8, 2.9, 1.8, 0.4];
+      const upPts = [], dnPts = [];
+      for (let i = 0; i < n; i++) {
+        const p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(n - 1, i + 1)];
+        const dx = p1.x - p0.x, dy = p1.y - p0.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const hw = widths[i] !== undefined ? widths[i] : 1.5;
+        upPts.push({ x: pts[i].x + nx * hw, y: pts[i].y + ny * hw });
+        dnPts.push({ x: pts[i].x - nx * hw, y: pts[i].y - ny * hw });
+      }
       ctx.save();
-      ctx.strokeStyle = scarfColor;
-      ctx.lineWidth = 3.5;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+      ctx.fillStyle = scarfColor;
       ctx.beginPath();
-      ctx.moveTo(player.scarfPts[0].x, player.scarfPts[0].y);
-      for (let i = 1; i < player.scarfPts.length; i++) ctx.lineTo(player.scarfPts[i].x, player.scarfPts[i].y);
+      ctx.moveTo(upPts[0].x, upPts[0].y);
+      for (let i = 1; i < n; i++) ctx.lineTo(upPts[i].x, upPts[i].y);
+      for (let i = n - 1; i >= 0; i--) ctx.lineTo(dnPts[i].x, dnPts[i].y);
+      ctx.closePath();
+      ctx.fill();
+
+      // 丝带高光边缘与领结
+      ctx.strokeStyle = 'rgba(255,255,255,.35)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(upPts[0].x, upPts[0].y);
+      for (let i = 1; i < n - 1; i++) ctx.lineTo(upPts[i].x, upPts[i].y);
       ctx.stroke();
+
+      ctx.fillStyle = scarfColor;
+      ctx.beginPath(); ctx.arc(pts[0].x, pts[0].y, 3.3, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
   }
@@ -2112,34 +2614,116 @@
       ctx.restore();
     }
 
+    // 流光眼眸尾迹（高光叠加）
+    if (eyeTrail.length >= 2 && !p.dead) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 1; i < eyeTrail.length; i++) {
+        const a = eyeTrail[i - 1], b = eyeTrail[i];
+        const ratio = clamp(b.life / b.max, 0, 1);
+        ctx.globalAlpha = ratio * 0.85;
+        ctx.strokeStyle = b.c;
+        ctx.lineWidth = 4.6 * ratio;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5 * ratio;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 速降俯冲气流线
+    if (p.fastFalling && !p.dead) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(253, 224, 71, .65)';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      for (let i = -1; i <= 1; i++) {
+        const lx = p.x + i * 11;
+        ctx.beginPath();
+        ctx.moveTo(lx, p.y - 6);
+        ctx.lineTo(lx, p.y - 58 - Math.abs(i) * 12);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 闪烁无敌帧
     if (p.invuln > 0 && Math.floor(time * 20) % 2 === 0) return;
 
     const bodyCol = p.dead ? '#dc2626' : (feverTimer > 0 ? '#facc15' : (skin.body === 'rainbow' ? resolveRainbow(0) : skin.body));
     const scarfCol = feverTimer > 0 ? '#f97316' : (skin.scarf === 'rainbow' ? resolveRainbow(90) : skin.scarf);
     const glowCol = feverTimer > 0 ? '#facc15' : (dashTimer > 0 ? '#38bdf8' : (skin.glow === 'rainbow' ? resolveRainbow(180) : skin.glow));
+    const eyeCol = feverTimer > 0 ? '#fef08a' : (dashTimer > 0 ? '#7dd3fc' : (skin.glow === 'rainbow' ? resolveRainbow(60) : (skin.glow || scarfCol)));
+
+    const poseOpts = {
+      dead: p.dead, deadRot: p.deadRot,
+      dashing: dashTimer > 0, sliding: p.sliding, onGround: p.onGround,
+      runPhase: p.runPhase, vy: p.vy, jumps: p.jumps,
+      squashX: p.squashX, squashY: p.squashY, eyeColor: eyeCol
+    };
+
+    // 红青色差冲击重影（破障/冲刺/护盾碎裂瞬间）
+    if (rgbSplit > 0.6 && !p.dead) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = clamp(rgbSplit / 10, 0.18, 0.5);
+      drawStickPose(p.x - rgbSplit, p.y, { ...poseOpts, eyeColor: null }, '#ff2a55', '#ff2a55', false);
+      drawStickPose(p.x + rgbSplit, p.y, { ...poseOpts, eyeColor: null }, '#00f0ff', '#00f0ff', false);
+      ctx.restore();
+    }
 
     ctx.save();
     if (glowCol && !p.dead) {
       ctx.shadowColor = glowCol;
-      ctx.shadowBlur = feverTimer > 0 ? 18 : 10;
+      ctx.shadowBlur = feverTimer > 0 ? 20 : 12;
     }
-    drawStickPose(p.x, p.y, {
-      dead: p.dead, deadRot: p.deadRot,
-      dashing: dashTimer > 0, sliding: p.sliding, onGround: p.onGround,
-      runPhase: p.runPhase, vy: p.vy, jumps: p.jumps,
-      squashX: p.squashX, squashY: p.squashY
-    }, bodyCol, scarfCol, true);
+    drawStickPose(p.x, p.y, poseOpts, bodyCol, scarfCol, true);
     ctx.restore();
+
+    // 冲刺破空音爆锥（Sonic Boom Cone）
+    if (dashTimer > 0 && !p.dead) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const noseX = p.x + 28, noseY = p.y - 38;
+      const cg = ctx.createLinearGradient(noseX, noseY, p.x - 42, noseY);
+      cg.addColorStop(0, 'rgba(186, 230, 253, .72)');
+      cg.addColorStop(0.45, 'rgba(56, 189, 248, .32)');
+      cg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(noseX + 4, noseY);
+      ctx.quadraticCurveTo(p.x + 4, noseY - 26, p.x - 40, noseY - 36);
+      ctx.lineTo(p.x - 24, noseY);
+      ctx.lineTo(p.x - 40, noseY + 34);
+      ctx.quadraticCurveTo(p.x + 4, noseY + 24, noseX + 4, noseY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(224, 242, 254, .85)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 22, noseY - 26);
+      ctx.quadraticCurveTo(p.x + 12, noseY - 16, noseX + 3, noseY);
+      ctx.quadraticCurveTo(p.x + 12, noseY + 16, p.x - 22, noseY + 25);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 护盾能量泡
     if (p.shield && !p.dead) {
       ctx.save();
       const cy = p.y - (p.sliding ? 15 : 34);
+      const sr = p.sliding ? 28 : 39;
       ctx.strokeStyle = '#38bdf8';
       ctx.fillStyle = 'rgba(56,189,248,.14)';
       ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(p.x, cy, p.sliding ? 28 : 39, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(p.x, cy, sr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(224,242,254,.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(p.x, cy, sr - 4, time * 3, time * 3 + 1.4); ctx.stroke();
       ctx.restore();
     }
 
@@ -2147,7 +2731,7 @@
     if (p.magnetTimer > 0 && !p.dead) {
       ctx.save();
       const cy = p.y - 34;
-      ctx.strokeStyle = 'rgba(244,114,182,.45)';
+      ctx.strokeStyle = 'rgba(244,114,182,.5)';
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 6]);
       ctx.beginPath(); ctx.arc(p.x, cy, 46 + Math.sin(time * 10) * 4, 0, Math.PI * 2); ctx.stroke();
@@ -2156,15 +2740,38 @@
   }
 
   function drawEffects() {
-    for (const sw of shockwaves) {
+    // 几何物理碎片（木板、断杆、羽毛、碎石）
+    for (const db of debris) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, sw.life / sw.max);
-      ctx.strokeStyle = sw.c;
-      ctx.lineWidth = 4 * (sw.life / sw.max);
-      ctx.beginPath(); ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = clamp((db.life / db.max) * 1.4, 0, 1);
+      ctx.translate(db.x, db.y);
+      ctx.rotate(db.rot);
+      if (db.shape === 'plank') {
+        ctx.fillStyle = db.c;
+        ctx.fillRect(-db.w / 2, -db.h / 2, db.w, db.h);
+        ctx.strokeStyle = db.border || '#451a03';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(-db.w / 2, -db.h / 2, db.w, db.h);
+      } else if (db.shape === 'feather') {
+        ctx.fillStyle = db.c;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, db.w / 2, db.h / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(-db.w / 2, 0); ctx.lineTo(db.w / 2, 0); ctx.stroke();
+      } else {
+        const r = db.r || 5;
+        ctx.fillStyle = db.c;
+        ctx.beginPath();
+        ctx.moveTo(-r, -r * 0.5); ctx.lineTo(r * 0.4, -r);
+        ctx.lineTo(r, r * 0.6); ctx.lineTo(-r * 0.5, r);
+        ctx.closePath(); ctx.fill();
+      }
       ctx.restore();
     }
 
+    // 粒子烟尘
     for (const pa of particles) {
       ctx.globalAlpha = Math.max(0, pa.life / pa.max);
       ctx.fillStyle = pa.c;
@@ -2172,15 +2779,116 @@
     }
     ctx.globalAlpha = 1;
 
-    // 高速/冲刺/狂热速度线
-    if (state === 'play' && !player.dead && (dashTimer > 0 || feverTimer > 0 || speed > 680)) {
+    // 高亮叠加特效层（冲击波、新月刀光气浪、拉丝火花、速度线）
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (const sw of shockwaves) {
+      const ratio = Math.max(0, sw.life / sw.max);
+      ctx.globalAlpha = ratio * 0.9;
+      ctx.strokeStyle = sw.c;
+      ctx.lineWidth = 4.5 * ratio;
+      ctx.beginPath();
+      ctx.ellipse(sw.x, sw.y, sw.r * (sw.ellipX || 1), sw.r * (sw.ellipY || 1), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    for (const sl of slashWaves) {
+      const ratio = Math.max(0, sl.life / sl.max);
+      ctx.globalAlpha = ratio;
+      ctx.strokeStyle = sl.c;
+      ctx.lineWidth = (sl.thick || 6) * ratio;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(sl.x, sl.y, sl.r, sl.ang - sl.span / 2, sl.ang + sl.span / 2);
+      ctx.stroke();
+    }
+
+    for (const sp of sparks) {
+      const ratio = Math.max(0, sp.life / sp.max);
+      const tx = sp.x - sp.vx * 0.042, ty = sp.y - sp.vy * 0.042;
+      ctx.globalAlpha = ratio;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = sp.c;
+      ctx.lineWidth = sp.w * ratio + 0.8;
+      ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.8, sp.w * 0.45 * ratio);
+      ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo((sp.x + tx) * 0.5, (sp.y + ty) * 0.5); ctx.stroke();
+    }
+
+    // 渐变拉丝破风速度线
+    if (state === 'play' && !player.dead && (dashTimer > 0 || feverTimer > 0 || speed > 560)) {
+      const baseAlpha = dashTimer > 0 ? 0.52 : (feverTimer > 0 ? 0.42 : clamp((speed - 560) / 500, 0, 0.26));
+      const col = feverTimer > 0 ? '253,224,71' : (dashTimer > 0 ? '125,211,252' : '255,255,255');
+      for (const sl of speedLines) {
+        const lg = ctx.createLinearGradient(sl.x, 0, sl.x + sl.len, 0);
+        lg.addColorStop(0, `rgba(${col},${baseAlpha})`);
+        lg.addColorStop(1, `rgba(${col},0)`);
+        ctx.strokeStyle = lg;
+        ctx.lineWidth = sl.w * (dashTimer > 0 ? 1.3 : 1);
+        ctx.beginPath(); ctx.moveTo(sl.x, sl.y); ctx.lineTo(sl.x + sl.len, sl.y); ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawScreenFX() {
+    // 跨场景光幕扫掠过场
+    if (biomeWave > 0) {
       ctx.save();
-      ctx.strokeStyle = feverTimer > 0 ? 'rgba(253,224,71,.35)' : (dashTimer > 0 ? 'rgba(125,211,252,.45)' : 'rgba(255,255,255,.18)');
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 8; i++) {
-        const ly = ((i * 57 + time * 400) % (GROUND - 20)) + 10;
-        const lx = W - ((time * 1800 + i * 213) % (W + 160));
-        ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 70, ly); ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter';
+      const wx = (1 - biomeWave) * (W + 320) - 160;
+      const wg = ctx.createLinearGradient(wx - 130, 0, wx + 130, 0);
+      wg.addColorStop(0, 'rgba(255,255,255,0)');
+      wg.addColorStop(0.5, `rgba(253, 224, 71, ${0.32 * Math.sin(biomeWave * Math.PI)})`);
+      wg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.moveTo(wx - 90, 0); ctx.lineTo(wx + 150, 0);
+      ctx.lineTo(wx + 70, H); ctx.lineTo(wx - 170, H);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+
+    // 冲刺青蓝电弧边缘气场
+    if (dashTimer > 0 && !player.dead) {
+      const a = clamp(dashTimer / 0.22, 0, 1) * 0.34;
+      const rg = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.62);
+      rg.addColorStop(0, 'rgba(56,189,248,0)');
+      rg.addColorStop(1, `rgba(14,165,233,${a})`);
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 狂热模式燃烧金边暗角
+    if (feverTimer > 0 && !player.dead) {
+      const pulse = 0.24 + Math.sin(time * 18) * 0.07;
+      const rg = ctx.createRadialGradient(W / 2, H / 2, H * 0.32, W / 2, H / 2, W * 0.64);
+      rg.addColorStop(0, 'rgba(250,204,21,0)');
+      rg.addColorStop(0.75, `rgba(249,115,22,${pulse * 0.45})`);
+      rg.addColorStop(1, `rgba(234,179,8,${pulse})`);
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 动漫高对比打击闪帧 + 放射集中线（狂热爆发 / 护盾碎裂 / 致命一击）
+    if (impactTimer > 0) {
+      ctx.save();
+      const cx = clamp(player.x, 80, W - 80), cy = clamp(player.y - 34, 60, H - 60);
+      ctx.fillStyle = impactStyle === 'gold' ? 'rgba(254, 240, 138, .28)'
+        : (impactStyle === 'cyan' ? 'rgba(186, 230, 253, .28)' : 'rgba(255, 255, 255, .32)');
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = impactStyle === 'invert' ? 'rgba(15, 23, 42, .55)' : 'rgba(255, 255, 255, .65)';
+      ctx.lineWidth = 2.4;
+      for (let i = 0; i < 20; i++) {
+        const ang = (i / 20) * Math.PI * 2 + time * 7;
+        const r1 = 68 + (i % 3) * 22, r2 = 620;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+        ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2);
+        ctx.stroke();
       }
       ctx.restore();
     }
@@ -2189,39 +2897,62 @@
   function drawHUD() {
     const b = getBiome();
     // 左上角计分板
-    ctx.fillStyle = 'rgba(12, 16, 28, .48)';
+    ctx.fillStyle = 'rgba(12, 16, 28, .52)';
     roundRect(12, 10, 268, 66, 12); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = hudPop.score > 0.2 ? 'rgba(253,224,71,.45)' : 'rgba(255,255,255,.12)';
+    ctx.lineWidth = 1.2;
     roundRect(12, 10, 268, 66, 12); ctx.stroke();
 
-    ctx.fillStyle = '#fff';
+    ctx.save();
+    const sScale = 1 + hudPop.score * 0.15;
+    ctx.translate(24, 34);
+    ctx.scale(sScale, sScale);
+    ctx.fillStyle = hudPop.score > 0.25 ? '#fef08a' : '#fff';
     ctx.font = 'bold 23px "PingFang SC","Microsoft YaHei",sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    ctx.fillText('分数 ' + Math.floor(score), 24, 38);
+    ctx.fillText('分数 ' + Math.floor(score), 0, 4);
+    ctx.restore();
 
     ctx.font = '13px "PingFang SC","Microsoft YaHei",sans-serif';
     ctx.fillStyle = '#cbd5e1';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     ctx.fillText(`最高 ${saveData.best}  ·  ${Math.floor(runStats.dist)}m  ·  ${b.icon}${b.name}`, 24, 62);
 
-    // 连击徽章
+    // 连击徽章（果冻弹跳 + 高连击燃魂边框）
     if (combo >= 2) {
       const mul = getScoreMultiplier();
-      ctx.fillStyle = 'rgba(15, 23, 42, .65)';
-      roundRect(12, 82, 138, 34, 9); ctx.fill();
-      ctx.fillStyle = '#fde047';
+      const cScale = 1 + hudPop.combo * 0.22;
+      const hot = combo >= 8;
+      const jx = hot ? Math.sin(time * 42) * 1.2 : 0;
+      ctx.save();
+      ctx.translate(81 + jx, 99);
+      ctx.scale(cScale, cScale);
+      ctx.translate(-81, -99);
+      ctx.fillStyle = hot ? 'rgba(30, 18, 12, .78)' : 'rgba(15, 23, 42, .68)';
+      roundRect(12, 82, 144, 34, 9); ctx.fill();
+      if (hot) {
+        ctx.strokeStyle = 'rgba(251, 146, 60, .65)'; ctx.lineWidth = 1.5;
+        roundRect(12, 82, 144, 34, 9); ctx.stroke();
+      }
+      ctx.fillStyle = hot ? '#fef08a' : '#fde047';
       ctx.font = 'bold 15px "PingFang SC","Microsoft YaHei",sans-serif';
       ctx.fillText(`🔥 ${combo} 连击 (x${mul.toFixed(mul % 1 ? 1 : 0)})`, 22, 102);
       // 连击衰减条
       ctx.fillStyle = 'rgba(255,255,255,.18)';
-      ctx.fillRect(20, 109, 122, 3);
-      ctx.fillStyle = '#fb923c';
-      ctx.fillRect(20, 109, 122 * clamp(comboTimer / 3.4, 0, 1), 3);
+      ctx.fillRect(20, 109, 128, 3);
+      ctx.fillStyle = hot ? '#facc15' : '#fb923c';
+      ctx.fillRect(20, 109, 128 * clamp(comboTimer / 3.4, 0, 1), 3);
+      ctx.restore();
     }
 
     // 顶部居中：冲刺能量格 + 狂热进度条
     const barX = W / 2 - 115;
-    ctx.fillStyle = 'rgba(12, 16, 28, .48)';
+    ctx.fillStyle = 'rgba(12, 16, 28, .52)';
     roundRect(barX, 10, 230, 56, 12); ctx.fill();
+    if (feverTimer > 0) {
+      ctx.strokeStyle = 'rgba(250, 204, 21, .6)'; ctx.lineWidth = 1.5;
+      roundRect(barX, 10, 230, 56, 12); ctx.stroke();
+    }
 
     // 2 格冲刺能量
     ctx.font = 'bold 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -2244,7 +2975,15 @@
     const fg = ctx.createLinearGradient(barX + 58, 0, barX + 212, 0);
     fg.addColorStop(0, '#f97316'); fg.addColorStop(1, '#facc15');
     ctx.fillStyle = fg;
-    if (fever > 0) { roundRect(barX + 58, 42, 154 * (fever / 100), 11, 5); ctx.fill(); }
+    if (fever > 0) {
+      ctx.save();
+      if (fever >= 80 || feverTimer > 0) {
+        ctx.shadowColor = '#facc15';
+        ctx.shadowBlur = 8 + Math.sin(time * 16) * 4;
+      }
+      roundRect(barX + 58, 42, 154 * (fever / 100), 11, 5); ctx.fill();
+      ctx.restore();
+    }
 
     // 激活中的道具倒计时胶囊（右侧，暂停按钮左侧）
     let px = W - 110;
@@ -2265,30 +3004,35 @@
     if (player.magnetTimer > 0) drawBadge('🧲', player.magnetTimer / 9, '#f472b6');
     if (player.doubleTimer > 0) drawBadge('2x', player.doubleTimer / 9, '#facc15');
 
-    // 飘字与横幅
+    // 飘字与横幅（带弹性放大入场）
     for (const f of floatTexts) {
       ctx.save();
-      ctx.globalAlpha = Math.min(1, f.life * 2);
+      ctx.globalAlpha = Math.min(1, f.life * 2.2);
+      ctx.translate(f.x, f.y);
+      const sc = f.pop || 1;
+      if (sc !== 1) ctx.scale(sc, sc);
       ctx.textAlign = 'center';
       if (f.big) {
         ctx.font = 'bold 30px "PingFang SC","Microsoft YaHei",sans-serif';
-        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.6)';
-        ctx.strokeText(f.text, f.x, f.y);
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.65)';
+        ctx.strokeText(f.text, 0, 0);
         ctx.fillStyle = f.color || '#ffd34d';
-        ctx.fillText(f.text, f.x, f.y);
+        ctx.fillText(f.text, 0, 0);
       } else if (f.banner) {
         ctx.font = 'bold 15px "PingFang SC","Microsoft YaHei",sans-serif';
         const tw = ctx.measureText(f.text).width + 28;
-        ctx.fillStyle = 'rgba(15, 23, 42, .8)';
-        roundRect(f.x - tw / 2, f.y - 20, tw, 30, 15); ctx.fill();
+        ctx.fillStyle = 'rgba(15, 23, 42, .84)';
+        roundRect(-tw / 2, -20, tw, 30, 15); ctx.fill();
+        ctx.strokeStyle = 'rgba(110, 231, 183, .45)'; ctx.lineWidth = 1.2;
+        roundRect(-tw / 2, -20, tw, 30, 15); ctx.stroke();
         ctx.fillStyle = '#6ee7b7';
-        ctx.fillText(f.text, f.x, f.y);
+        ctx.fillText(f.text, 0, 0);
       } else {
-        ctx.font = 'bold 16px "PingFang SC","Microsoft YaHei",sans-serif';
-        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.45)';
-        ctx.strokeText(f.text, f.x, f.y);
+        ctx.font = 'bold 16.5px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.lineWidth = 3.2; ctx.strokeStyle = 'rgba(0,0,0,.55)';
+        ctx.strokeText(f.text, 0, 0);
         ctx.fillStyle = f.color || '#fff3a0';
-        ctx.fillText(f.text, f.x, f.y);
+        ctx.fillText(f.text, 0, 0);
       }
       ctx.restore();
     }
@@ -2299,10 +3043,10 @@
       ctx.save();
       ctx.globalAlpha = Math.min(1, (4.5 - time) * 0.9);
       ctx.fillStyle = 'rgba(10,14,26,.55)';
-      roundRect(W / 2 - 270, H - 46, 540, 30, 15); ctx.fill();
+      roundRect(W / 2 - 285, H - 46, 570, 30, 15); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
       ctx.font = '13.5px "PingFang SC","Microsoft YaHei",sans-serif';
-      ctx.fillText('空格/↑ 二段跳 · ↓ 滑铲/速降 · Shift/D/→ 冲刺撞碎木箱 · 踩踏飞鸟可弹跳', W / 2, H - 26);
+      ctx.fillText('空格/↑ 二段跳 · ↓ 滑铲/空中速降重砸 · Shift/D/→ 冲刺破障 · 踩踏飞鸟可弹跳', W / 2, H - 26);
       ctx.restore();
     }
   }
@@ -2318,7 +3062,14 @@
 
   function render() {
     ctx.save();
-    if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
+    const pivotX = 240, pivotY = H * 0.58;
+    const sx = shake > 0 ? rand(-shake, shake) : 0;
+    const sy = shake > 0 ? rand(-shake, shake) * 0.85 : 0;
+    ctx.translate(pivotX, pivotY);
+    if (camZoom !== 1) ctx.scale(camZoom, camZoom);
+    if (Math.abs(camTilt) > 0.0004) ctx.rotate(camTilt);
+    ctx.translate(-pivotX + camKickX + sx, -pivotY + camKickY + camPanY + sy);
+
     drawBackground();
     drawGround();
     drawPlatforms();
@@ -2326,7 +3077,10 @@
     drawObstacles();
     drawStickman();
     drawEffects();
+    drawForeground();
     ctx.restore();
+
+    drawScreenFX();
     if (flash > 0) {
       ctx.fillStyle = feverTimer > 0 ? `rgba(250,204,21,${flash * 0.9})` : `rgba(239,68,68,${flash * 1.3})`;
       ctx.fillRect(0, 0, W, H);
@@ -2347,11 +3101,15 @@
       time += dt;
       distance += 135 * dt;
       for (const c of clouds) { c.x -= 16 * dt * c.s; if (c.x < -120) c.x = W + 50; }
-      // 菜单中保持头巾飘动
-      player.scarfPts[0].x = player.x - 4; player.scarfPts[0].y = player.y - 61;
+      for (const fg of fgProps) {
+        fg.x -= 145 * dt;
+        if (fg.x + fg.w < -80) { fg.x = W + rand(60, 220); fg.w = rand(24, 52); fg.h = rand(20, 40); }
+      }
+      // 菜单中保持丝带头巾飘动
+      player.scarfPts[0].x = player.x - 3; player.scarfPts[0].y = player.y - 59;
       for (let i = 1; i < player.scarfPts.length; i++) {
-        player.scarfPts[i].x = player.x - 4 - i * 7;
-        player.scarfPts[i].y = player.y - 61 + Math.sin(time * 18 + i) * 3.5;
+        player.scarfPts[i].x = player.x - 3 - i * 5.8;
+        player.scarfPts[i].y = player.y - 59 + Math.sin(time * 18 - i * 0.8) * (2.2 + i * 0.45);
       }
     }
     render();
