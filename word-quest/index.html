@@ -410,6 +410,25 @@
       position: absolute; top: 2px; right: 4px;
       font-size: 12px; pointer-events: none;
     }
+    .tile-bomb {
+      position: absolute; bottom: 2px; left: 4px;
+      font-size: 10.5px; font-weight: 900; color: #fef08a;
+      background: rgba(220, 38, 38, 0.92);
+      padding: 0 5px; border-radius: 6px;
+      pointer-events: none;
+    }
+    .letter-tile.has-bomb {
+      border-color: #ef4444 !important;
+      box-shadow: 0 0 12px rgba(239, 68, 68, 0.55), 0 4px 0 #0f172a;
+    }
+    .letter-tile.bomb-urgent {
+      animation: bombShake .28s infinite alternate;
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.95), 0 4px 0 #0f172a;
+    }
+    @keyframes bombShake {
+      from { transform: rotate(-2.5deg) scale(1.03); }
+      to { transform: rotate(2.5deg) scale(1.06); }
+    }
     /* 元素宝石高亮边框 */
     .letter-tile.gem-fire { border-color: #fb923c; background: linear-gradient(180deg, #5c2818, #36150d); }
     .letter-tile.gem-gold { border-color: #facc15; background: linear-gradient(180deg, #524114, #2f2409); }
@@ -505,6 +524,18 @@
     .modal-actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
 
     /* Boss 句型语法结界样式 */
+    .sent-timer-wrap {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
+      font-size: 13px; font-weight: 800; color: #fda4af;
+    }
+    .sent-timer-track {
+      flex: 1; height: 9px; background: rgba(255,255,255,0.12);
+      border-radius: 999px; overflow: hidden;
+    }
+    #sentTimerFill {
+      height: 100%; background: linear-gradient(90deg, #ef4444, #facc15);
+      transition: width .15s linear;
+    }
     .sent-prompt {
       background: rgba(255,255,255,0.05); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px;
     }
@@ -698,6 +729,7 @@
         <span class="combo-pill" id="hudCombo">✨ 准备施法</span>
         <span class="gold-pill">🪙 <span id="hudGold">0</span></span>
         <button class="pill-btn" id="hudGrimoireBtn">📖 本章词表</button>
+        <button class="pill-btn" id="pauseBtn">⏸ 暂停</button>
       </div>
     </header>
 
@@ -730,8 +762,8 @@
         </div>
 
         <div id="wordTeachBar">
-          <span class="wt-icon">💡</span>
-          <span class="wt-zh">玩法秘籍：在右侧棋盘<b>一笔滑动</b>或<b>依次点击相邻字母</b>（也可直接敲键盘！）拼出上方咒语卡单词即可攻击！</span>
+          <span class="wt-icon">⚡</span>
+          <span class="wt-zh">激战秘籍：魔物会<b>实时蓄力猛攻</b>并投掷<b>💣定时炸弹</b>！看准时机拼🛡️护盾触发<b>【完美弹反】</b>，拼≥5字母长词可<b>【打断重击】</b>！</span>
         </div>
 
         <div id="activeRelicsBar"></div>
@@ -840,10 +872,23 @@
     </div>
   </div>
 
-  <script src="./vocab.js?v=2"></script>
-  <script src="./audio.js?v=2"></script>
-  <script src="./battle-renderer.js?v=2"></script>
-  <script src="./game.js?v=2"></script>
+  <!-- ==================== 8. 战斗暂停弹窗 ==================== -->
+  <div class="modal-backdrop hidden" id="pauseModal">
+    <div class="modal-card" style="text-align:center;max-width:420px">
+      <h2 style="font-size:24px;color:#fde047;margin-bottom:8px">⏸ 战斗已暂停</h2>
+      <p style="font-size:13.5px;color:#cbd5e1;line-height:1.6">
+        魔物蓄力与炸弹倒计时已全部冻结。<br>休息片刻，准备好后继续迎战吧！
+      </p>
+      <div class="modal-actions">
+        <button class="btn-primary" id="resumeBattleBtn">▶️ 继续激战</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vocab.js?v=3"></script>
+  <script src="./audio.js?v=3"></script>
+  <script src="./battle-renderer.js?v=3"></script>
+  <script src="./game.js?v=3"></script>
   <script>
     window.addEventListener('DOMContentLoaded', () => {
       window.WQ_Game.init();

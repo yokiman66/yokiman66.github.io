@@ -13,13 +13,13 @@ window.WQ_DATA = (() => {
       theme: { sky1: '#1e1b4b', sky2: '#312e81', ground: '#3730a3', accent: '#818cf8', glow: '#c7d2fe' },
       desc: '探索教室、图书馆与操场，唤醒沉睡的学院魔典！',
       monsters: [
-        { id: 'slime_ink', name: '墨水史莱姆', en: 'Ink Slime', shape: 'slime', color: '#6366f1', hp: 58, atk: 9, cd: 3 },
-        { id: 'bat_note', name: '折纸小蝠', en: 'Paper Bat', shape: 'bat', color: '#a855f7', hp: 68, atk: 11, cd: 3 },
-        { id: 'mimic_bag', name: '书包宝箱怪', en: 'Bag Mimic', shape: 'mimic', color: '#ec4899', hp: 82, atk: 12, cd: 3 }
+        { id: 'slime_ink', name: '墨水史莱姆', en: 'Ink Slime', shape: 'slime', color: '#6366f1', hp: 118, atk: 14, speed: 7.8 },
+        { id: 'bat_note', name: '折纸小蝠', en: 'Paper Bat', shape: 'bat', color: '#a855f7', hp: 140, atk: 16, speed: 7.2 },
+        { id: 'mimic_bag', name: '书包宝箱怪', en: 'Bag Mimic', shape: 'mimic', color: '#ec4899', hp: 166, atk: 18, speed: 7.4 }
       ],
       boss: {
         id: 'boss_book', name: '魔典石像鬼王', en: 'Grimoire Golem', shape: 'golem', color: '#8b5cf6',
-        hp: 155, atk: 16, cd: 3, quote: '想要借阅禁书？先拼出学院的真名吧！'
+        hp: 295, atk: 22, speed: 6.8, quote: '想要借阅禁书？先接下我的魔典重锤吧！'
       },
       words: [
         { en: 'window', ph: '/ˈwɪndəʊ/', zh: '窗户', icon: '🪟', ex: 'Close the window, please.', exZh: '请关上窗户。' },
@@ -64,13 +64,13 @@ window.WQ_DATA = (() => {
       theme: { sky1: '#172554', sky2: '#1e3a8a', ground: '#1d4ed8', accent: '#38bdf8', glow: '#bae6fd' },
       desc: '齿轮飞转的黄金钟塔，掌握时间与日常作息的奥秘！',
       monsters: [
-        { id: 'owl_clock', name: '报时猫头鹰', en: 'Clock Owl', shape: 'owl', color: '#0ea5e9', hp: 72, atk: 11, cd: 3 },
-        { id: 'gear_sprite', name: '发条小妖', en: 'Gear Sprite', shape: 'ghost', color: '#f59e0b', hp: 80, atk: 12, cd: 3 },
-        { id: 'sand_imp', name: '沙漏魔偶', en: 'Sand Doll', shape: 'golem', color: '#38bdf8', hp: 94, atk: 14, cd: 3 }
+        { id: 'owl_clock', name: '报时猫头鹰', en: 'Clock Owl', shape: 'owl', color: '#0ea5e9', hp: 135, atk: 15, speed: 7.5 },
+        { id: 'gear_sprite', name: '发条小妖', en: 'Gear Sprite', shape: 'ghost', color: '#f59e0b', hp: 155, atk: 17, speed: 7.0 },
+        { id: 'sand_imp', name: '沙漏魔偶', en: 'Sand Doll', shape: 'golem', color: '#38bdf8', hp: 180, atk: 19, speed: 7.2 }
       ],
       boss: {
         id: 'boss_chrono', name: '时空齿轮巨龙', en: 'Chrono Wyrm', shape: 'dragon', color: '#0284c7',
-        hp: 180, atk: 18, cd: 3, quote: '滴答、滴答！时间不等人，小勇者！'
+        hp: 330, atk: 24, speed: 6.6, quote: '滴答、滴答！慢吞吞的人会被齿轮碾碎哦！'
       },
       words: [
         { en: 'breakfast', ph: '/ˈbrekfəst/', zh: '早餐', icon: '🥐', ex: 'Breakfast is ready!', exZh: '早餐准备好了！' },
@@ -114,13 +114,13 @@ window.WQ_DATA = (() => {
       theme: { sky1: '#0f172a', sky2: '#0e7490', ground: '#155e75', accent: '#22d3ee', glow: '#a5f3fc' },
       desc: '晴空、飞雪与雷霆交织的天空群岛，驾驭四季气候之力！',
       monsters: [
-        { id: 'cloud_puff', name: '呼呼风团怪', en: 'Gale Puff', shape: 'cloud', color: '#38bdf8', hp: 82, atk: 12, cd: 3 },
-        { id: 'snow_sprite', name: '冰雹雪精灵', en: 'Hail Pixie', shape: 'slime', color: '#67e8f9', hp: 90, atk: 13, cd: 3 },
-        { id: 'bolt_bat', name: '闪电雷蝠', en: 'Thunder Bat', shape: 'bat', color: '#facc15', hp: 102, atk: 15, cd: 3 }
+        { id: 'cloud_puff', name: '呼呼风团怪', en: 'Gale Puff', shape: 'cloud', color: '#38bdf8', hp: 150, atk: 16, speed: 7.4 },
+        { id: 'snow_sprite', name: '冰雹雪精灵', en: 'Hail Pixie', shape: 'slime', color: '#67e8f9', hp: 170, atk: 18, speed: 7.0 },
+        { id: 'bolt_bat', name: '闪电雷蝠', en: 'Thunder Bat', shape: 'bat', color: '#facc15', hp: 192, atk: 20, speed: 6.6 }
       ],
       boss: {
         id: 'boss_storm', name: '苍穹雷云风暴龙', en: 'Tempest Dragon', shape: 'dragon', color: '#06b6d4',
-        hp: 205, atk: 19, cd: 3, quote: '狂风与暴雪听我号令！今天是什么天气？'
+        hp: 365, atk: 25, speed: 6.4, quote: '狂风与暴雪听我号令！接招吧！'
       },
       words: [
         { en: 'sunny', ph: '/ˈsʌni/', zh: '晴朗的', icon: '☀️', ex: 'It is sunny today.', exZh: '今天天气晴朗。' },
@@ -164,13 +164,13 @@ window.WQ_DATA = (() => {
       theme: { sky1: '#052e16', sky2: '#166534', ground: '#15803d', accent: '#4ade80', glow: '#bbf7d0' },
       desc: '蔬果飘香、萌兽奔腾的魔法庄园，分辨蔬果与生灵吧！',
       monsters: [
-        { id: 'carrot_imp', name: '暴走胡萝卜', en: 'Carrot Imp', shape: 'slime', color: '#fb923c', hp: 92, atk: 13, cd: 3 },
-        { id: 'horn_ram', name: '铁角绵羊怪', en: 'Iron Ram', shape: 'beast', color: '#a3e635', hp: 105, atk: 15, cd: 3 },
-        { id: 'vine_wolf', name: '荆棘藤蔓兽', en: 'Vine Beast', shape: 'beast', color: '#22c55e', hp: 115, atk: 16, cd: 3 }
+        { id: 'carrot_imp', name: '暴走胡萝卜', en: 'Carrot Imp', shape: 'slime', color: '#fb923c', hp: 165, atk: 17, speed: 7.2 },
+        { id: 'horn_ram', name: '铁角绵羊怪', en: 'Iron Ram', shape: 'beast', color: '#a3e635', hp: 188, atk: 19, speed: 6.9 },
+        { id: 'vine_wolf', name: '荆棘藤蔓兽', en: 'Vine Beast', shape: 'beast', color: '#22c55e', hp: 208, atk: 21, speed: 6.7 }
       ],
       boss: {
         id: 'boss_pumpkin', name: '丰收南瓜树精王', en: 'Pumpkin Treant', shape: 'golem', color: '#f97316',
-        hp: 230, atk: 20, cd: 3, quote: '嘿嘿！分不清土豆和西红柿的人可过不了这片菜园！'
+        hp: 400, atk: 26, speed: 6.4, quote: '嘿嘿！尝尝我的连环南瓜炸弹吧！'
       },
       words: [
         { en: 'tomato', ph: '/təˈmɑːtəʊ/', zh: '西红柿', icon: '🍅', ex: 'The red tomato is juicy.', exZh: '红红的西红柿汁水多。' },
@@ -214,13 +214,13 @@ window.WQ_DATA = (() => {
       theme: { sky1: '#3b0764', sky2: '#701a75', ground: '#86198f', accent: '#f472b6', glow: '#fbcfe8' },
       desc: '华美衣裳与宝石琳琅满目的飞毯集市，慧眼识宝巧讲价！',
       monsters: [
-        { id: 'hat_phantom', name: '魔术礼帽怪', en: 'Tophat Ghost', shape: 'ghost', color: '#e879f9', hp: 102, atk: 14, cd: 3 },
-        { id: 'cloak_bat', name: '丝绒斗篷蝠', en: 'Cloak Bat', shape: 'bat', color: '#f43f5e', hp: 112, atk: 16, cd: 3 },
-        { id: 'coin_mimic', name: '金币贪婪箱', en: 'Coin Mimic', shape: 'mimic', color: '#fbbf24', hp: 126, atk: 17, cd: 3 }
+        { id: 'hat_phantom', name: '魔术礼帽怪', en: 'Tophat Ghost', shape: 'ghost', color: '#e879f9', hp: 180, atk: 18, speed: 7.0 },
+        { id: 'cloak_bat', name: '丝绒斗篷蝠', en: 'Cloak Bat', shape: 'bat', color: '#f43f5e', hp: 202, atk: 20, speed: 6.7 },
+        { id: 'coin_mimic', name: '金币贪婪箱', en: 'Coin Mimic', shape: 'mimic', color: '#fbbf24', hp: 225, atk: 22, speed: 6.6 }
       ],
       boss: {
         id: 'boss_mirror', name: '幻彩魔镜女王', en: 'Mirror Queen', shape: 'ghost', color: '#ec4899',
-        hp: 255, atk: 21, cd: 3, quote: '魔镜呀魔镜，这件华丽大衣究竟是谁的呢？'
+        hp: 435, atk: 28, speed: 6.3, quote: '魔镜呀魔镜，让激光与炸弹考验这位小勇者吧！'
       },
       words: [
         { en: 'clothes', ph: '/kləʊðz/', zh: '衣服/服装', icon: '👚', ex: 'Put away your clean clothes.', exZh: '把干净的衣服收好。' },
@@ -264,13 +264,13 @@ window.WQ_DATA = (() => {
       theme: { sky1: '#1e1b4b', sky2: '#4c1d95', ground: '#5b21b6', accent: '#c084fc', glow: '#f3e8ff' },
       desc: '书房、卧室与客厅暗藏机关，找出古堡房间里的秘密宝物！',
       monsters: [
-        { id: 'sofa_mimic', name: '沙发吞吞怪', en: 'Sofa Mimic', shape: 'mimic', color: '#a855f7', hp: 114, atk: 15, cd: 3 },
-        { id: 'lamp_ghost', name: '烛台小幽灵', en: 'Candle Wisp', shape: 'ghost', color: '#fbbf24', hp: 122, atk: 17, cd: 3 },
-        { id: 'knight_armor', name: '迷路铁甲兵', en: 'Lost Armor', shape: 'golem', color: '#94a3b8', hp: 136, atk: 18, cd: 3 }
+        { id: 'sofa_mimic', name: '沙发吞吞怪', en: 'Sofa Mimic', shape: 'mimic', color: '#a855f7', hp: 198, atk: 19, speed: 6.9 },
+        { id: 'lamp_ghost', name: '烛台小幽灵', en: 'Candle Wisp', shape: 'ghost', color: '#fbbf24', hp: 218, atk: 21, speed: 6.6 },
+        { id: 'knight_armor', name: '迷路铁甲兵', en: 'Lost Armor', shape: 'golem', color: '#94a3b8', hp: 242, atk: 23, speed: 6.5 }
       ],
       boss: {
         id: 'boss_butler', name: '星月幽灵大管家', en: 'Phantom Butler', shape: 'ghost', color: '#8b5cf6',
-        hp: 280, atk: 22, cd: 3, quote: '客人请留步，钥匙可不在冰箱上面哦！'
+        hp: 470, atk: 29, speed: 6.2, quote: '客人请小心，古堡里的定时炸弹可不长眼哦！'
       },
       words: [
         { en: 'bedroom', ph: '/ˈbedruːm/', zh: '卧室', icon: '🛏️', ex: 'My bedroom is clean and warm.', exZh: '我的卧室干净又温馨。' },
@@ -314,13 +314,13 @@ window.WQ_DATA = (() => {
       theme: { sky1: '#450a0a', sky2: '#9a3412', ground: '#b91c1c', accent: '#fb923c', glow: '#fed7aa' },
       desc: '香气四溢的熔岩料理厨房，用刀叉与筷子烹饪最强魔力大餐！',
       monsters: [
-        { id: 'chili_slime', name: '火辣椒泥怪', en: 'Chili Slime', shape: 'slime', color: '#ef4444', hp: 125, atk: 16, cd: 3 },
-        { id: 'pot_golem', name: '沸腾铁锅偶', en: 'Soup Golem', shape: 'golem', color: '#f97316', hp: 135, atk: 18, cd: 3 },
-        { id: 'toast_bat', name: '脆烤面包蝠', en: 'Toast Bat', shape: 'bat', color: '#eab308', hp: 145, atk: 19, cd: 3 }
+        { id: 'chili_slime', name: '火辣椒泥怪', en: 'Chili Slime', shape: 'slime', color: '#ef4444', hp: 215, atk: 21, speed: 6.8 },
+        { id: 'pot_golem', name: '沸腾铁锅偶', en: 'Soup Golem', shape: 'golem', color: '#f97316', hp: 238, atk: 23, speed: 6.6 },
+        { id: 'toast_bat', name: '脆烤面包蝠', en: 'Toast Bat', shape: 'bat', color: '#eab308', hp: 258, atk: 25, speed: 6.3 }
       ],
       boss: {
         id: 'boss_chef', name: '烈焰食神贪吃龙', en: 'Chef Ignis', shape: 'dragon', color: '#ea580c',
-        hp: 310, atk: 23, cd: 3, quote: '咕噜噜——快端上热腾腾的牛肉面，否则把你烤成饼干！'
+        hp: 515, atk: 31, speed: 6.1, quote: '咕噜噜——接下我滚烫的熔岩火球吧！'
       },
       words: [
         { en: 'beef', ph: '/biːf/', zh: '牛肉', icon: '🥩', ex: 'I would like some beef.', exZh: '我想要一些牛肉。' },
@@ -364,13 +364,13 @@ window.WQ_DATA = (() => {
       theme: { sky1: '#1c1917', sky2: '#581c87', ground: '#6b21a8', accent: '#facc15', glow: '#fef08a' },
       desc: '各行各业的守护者齐聚王都，携家人与伙伴击败终焉混沌魔王！',
       monsters: [
-        { id: 'shadow_wolf', name: '暗影猎犬', en: 'Shadow Hound', shape: 'beast', color: '#7e22ce', hp: 138, atk: 18, cd: 3 },
-        { id: 'rune_knight', name: '混沌符文卫', en: 'Rune Guard', shape: 'golem', color: '#eab308', hp: 150, atk: 20, cd: 3 },
-        { id: 'void_eye', name: '虚空魔眼蝠', en: 'Void Wing', shape: 'bat', color: '#c084fc', hp: 162, atk: 21, cd: 3 }
+        { id: 'shadow_wolf', name: '暗影猎犬', en: 'Shadow Hound', shape: 'beast', color: '#7e22ce', hp: 235, atk: 23, speed: 6.5 },
+        { id: 'rune_knight', name: '混沌符文卫', en: 'Rune Guard', shape: 'golem', color: '#eab308', hp: 260, atk: 25, speed: 6.4 },
+        { id: 'void_eye', name: '虚空魔眼蝠', en: 'Void Wing', shape: 'bat', color: '#c084fc', hp: 282, atk: 27, speed: 6.1 }
       ],
       boss: {
         id: 'boss_chaos', name: '终焉拼写魔王·卡奥斯', en: 'Lord Lexicon', shape: 'dragon', color: '#f59e0b',
-        hp: 360, atk: 25, cd: 3, quote: '能一路闯到永恒王座？！让我见识四年级真正词圣的力量吧！'
+        hp: 580, atk: 34, speed: 5.9, quote: '能一路闯到永恒王座？！让我见识四年级真正词圣的反应与智慧吧！'
       },
       words: [
         { en: 'doctor', ph: '/ˈdɒktə/', zh: '医生', icon: '🩺', ex: 'My uncle is a great doctor.', exZh: '我的叔叔是一位出色的医生。' },
@@ -471,8 +471,8 @@ window.WQ_DATA = (() => {
       icon: '🐧',
       cost: 280,
       forms: ['雪球企鹅', '极光冰企鹅', '凛冬帝王鹅'],
-      desc: '施放技能咒语（⚡卡）时冻结怪物，使其攻击倒计时额外延后 1 回合！',
-      skillDesc: '被动：技能卡附带寒冰推条控制'
+      desc: '施放技能咒语（⚡卡）时冰封怪物 3.2 秒，并直接击退怪物 45% 攻击蓄力条！',
+      skillDesc: '被动：技能卡附带寒冰冻结与蓄力推条'
     },
     {
       id: 'dragon',
@@ -495,9 +495,9 @@ window.WQ_DATA = (() => {
     { id: 'chalice', name: '晨露圣杯', icon: '🏆', desc: '每击败一只怪物，立即恢复 28 点生命值。' },
     { id: 'prism', name: '彩虹棱镜', icon: '🌈', desc: '每次刷新棋盘时，额外生成 1 颗万能字母宝石（可当任意字母）！' },
     { id: 'combo_ring', name: '连击魔戒', icon: '💍', desc: '每次连续成功施法，每层连击提供的伤害加成翻倍（+14%/层）！' },
-    { id: 'thorn_mail', name: '荆棘圣盾', icon: '🛡️', desc: '每当拥有护盾时受到攻击，向怪物反弹 16 点雷霆伤害！' },
+    { id: 'thorn_mail', name: '荆棘圣盾', icon: '🛡️', desc: '护盾抵挡攻击时反弹 22 点雷霆伤害；触发【完美弹反】时反伤翻倍！' },
     { id: 'echo_shell', name: '回音海螺', icon: '🐚', desc: '完成【听音辨词🔊】特殊魔咒时，威力提升 +45% 并额外掉落 8 金币！' },
-    { id: 'hourglass', name: '时滞沙漏', icon: '⏳', desc: '所有怪物的首次攻击准备回合 +1，给你更从容的思考时间！' },
+    { id: 'hourglass', name: '时滞沙漏', icon: '⏳', desc: '所有怪物的实时蓄力攻击速度减慢 25%，拆弹与思考更从容！' },
     { id: 'fire_orb', name: '烈焰宝珠', icon: '🔥', desc: '棋盘上出现火焰增伤宝石的概率翻倍，且火焰宝石伤害额外 +20%！' },
     { id: 'gold_clover', name: '黄金四叶草', icon: '🍀', desc: '所有战斗与宝石掉落的金币数量提升 +40%！' },
     { id: 'star_cloak', name: '星辰法袍', icon: '🧥', desc: '每回合首次使用“💡精灵提示”或“🔄重排棋盘”时，白送 8 点护盾！' },

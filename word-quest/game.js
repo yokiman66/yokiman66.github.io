@@ -80,11 +80,15 @@ window.WQ_Game = (() => {
     relics: [], // 当前局获得的圣物 id 列表
     enemy: null,
     enemyFrozen: 0,
+    enemyStunTimer: 0,
+    heroParryTimer: 0,
+    comboTimer: 0,
+    paused: false,
     bossShieldActive: false,
     bossShieldTriggered: false,
     freeHintShieldUsed: false,
 
-    board: [], // 25 个格子: { idx, r, c, ch, gem: null|'fire'|'gold'|'heart'|'bolt'|'wild', dropAnim: 0 }
+    board: [], // 25 个格子: { idx, r, c, ch, gem, bombTimer, dropAnim }
     cards: [], // 3 张激活法术卡: { slot, role: 'attack'|'shield'|'skill', wordObj, listening, power }
     selectedCardSlot: 0,
     path: [], // 当前选中的格子下标数组
@@ -96,7 +100,9 @@ window.WQ_Game = (() => {
 
     // Boss 句型语法结界状态
     sentencePuzzle: null,
-    sentenceChosen: []
+    sentenceChosen: [],
+    sentenceTimer: 0,
+    sentenceMaxTimer: 26
   };
 
   // ---- 工具函数 ----
@@ -326,6 +332,7 @@ window.WQ_Game = (() => {
       c: idx % GRID_N,
       ch: FILLER_LETTERS[randInt(0, FILLER_LETTERS.length - 1)],
       gem: rollGemType(),
+      bombTimer: 0,
       dropAnim: 1
     }));
 
@@ -353,10 +360,11 @@ window.WQ_Game = (() => {
       c: idx % GRID_N,
       ch: null,
       gem: null,
+      bombTimer: 0,
       dropAnim: 0
     }));
 
-    // 按列重力下落保留未消除的宝石与字母
+    // 按列重力下落保留未消除的宝石、定时炸弹与字母
     for (let c = 0; c < GRID_N; c++) {
       let writeR = GRID_N - 1;
       for (let r = GRID_N - 1; r >= 0; r--) {
@@ -365,6 +373,7 @@ window.WQ_Game = (() => {
           const dstIdx = writeR * GRID_N + c;
           nextBoard[dstIdx].ch = run.board[oldIdx].ch;
           nextBoard[dstIdx].gem = run.board[oldIdx].gem;
+          nextBoard[dstIdx].bombTimer = run.board[oldIdx].bombTimer || 0;
           nextBoard[dstIdx].dropAnim = writeR > r ? 1 : 0;
           writeR--;
         }
@@ -585,6 +594,7 @@ window.WQ_Game = (() => {
   function spawnCurrentStageEnemy() {
     run.battleToken = (run.battleToken || 0) + 1;
     run.busy = false;
+    run.paused = false;
     run.isDragging = false;
     run.dragMoved = false;
     run.pointerId = null;
@@ -592,6 +602,8 @@ window.WQ_Game = (() => {
     run.path = [];
     run.hintPath = [];
     run.enemyFrozen = 0;
+    run.enemyStunTimer = 0;
+    run.heroParryTimer = 0;
     run.bossShieldActive = false;
     run.bossShieldTriggered = false;
     run.freeHintShieldUsed = false;
@@ -606,27 +618,37 @@ window.WQ_Game = (() => {
       run.island = isl;
       const isBoss = floor % 4 === 0;
       const tpl = isBoss ? isl.boss : isl.monsters[(floor - 1) % isl.monsters.length];
-      const scale = 1 + floor * 0.14;
+      const scale = 1 + floor * 0.12;
       run.enemy = {
         ...tpl,
         isBoss,
-        maxHp: Math.round(tpl.hp * scale * 0.78),
-        hp: Math.round(tpl.hp * scale * 0.78),
-        atk: Math.round(tpl.atk * (0.85 + floor * 0.08)),
-        turnCd: tpl.cd + (hasRelic('hourglass') ? 1 : 0)
+        maxHp: Math.round(tpl.hp * scale * 0.88),
+        hp: Math.round(tpl.hp * scale * 0.88),
+        atk: Math.round(tpl.atk * (0.9 + floor * 0.07)),
+        speed: Math.max(4.8, (tpl.speed || 7.2) - floor * 0.08),
+        atb: 0.45,
+        attackCount: 0,
+        heavyCharging: false,
+        warned75: false,
+        warned90: false
       };
     } else {
       const isl = run.island;
       const isBoss = run.stageIdx === 3;
       const tpl = isBoss ? isl.boss : isl.monsters[run.stageIdx % isl.monsters.length];
-      const diffMul = save.difficulty === 'guided' ? 0.85 : save.difficulty === 'master' ? 1.12 : 1.0;
+      const diffMul = save.difficulty === 'guided' ? 0.82 : save.difficulty === 'master' ? 1.15 : 1.0;
       run.enemy = {
         ...tpl,
         isBoss,
         maxHp: Math.round(tpl.hp * diffMul),
         hp: Math.round(tpl.hp * diffMul),
         atk: Math.round(tpl.atk * diffMul),
-        turnCd: tpl.cd + (hasRelic('hourglass') ? 1 : 0)
+        speed: tpl.speed || 7.2,
+        atb: isBoss ? 0.52 : 0.44,
+        attackCount: 0,
+        heavyCharging: isBoss,
+        warned75: false,
+        warned90: false
       };
     }
 
@@ -740,20 +762,26 @@ window.WQ_Game = (() => {
     recordWordSuccess(wordObj, usedHint);
 
     run.combo++;
+    run.comboTimer = 10.5;
     if (run.combo > run.maxCombo) run.maxCombo = run.combo;
     run.spellCount++;
 
-    // 统计路径中包含的元素宝石加成
-    let fireCount = 0, goldCount = 0, heartCount = 0, boltCount = 0, wildCount = 0;
+    // 统计路径中包含的元素宝石与定时炸弹拆解！
+    let fireCount = 0, goldCount = 0, heartCount = 0, boltCount = 0, wildCount = 0, bombDefused = 0;
     for (const idx of usedPath) {
-      const g = run.board[idx].gem;
+      const cell = run.board[idx];
+      const g = cell.gem;
       if (g === 'fire') fireCount++;
       else if (g === 'gold') goldCount++;
       else if (g === 'heart') heartCount++;
       else if (g === 'bolt') boltCount++;
       else if (g === 'wild') wildCount++;
+      if (cell.bombTimer > 0) {
+        bombDefused++;
+        cell.bombTimer = 0;
+      }
     }
-    const totalGems = fireCount + goldCount + heartCount + boltCount + wildCount;
+    const totalGems = fireCount + goldCount + heartCount + boltCount + wildCount + bombDefused;
     if (totalGems > 0) bumpMission('gem4', totalGems);
 
     const len = wordObj.en.length;
@@ -767,6 +795,20 @@ window.WQ_Game = (() => {
     if (matchedCard && matchedCard.listening) {
       mul += hasRelic('echo_shell') ? 0.8 : 0.35;
       if (hasRelic('echo_shell')) gainGold(8);
+    }
+
+    const role = matchedCard ? matchedCard.role : 'bonus';
+
+    // 破招打断判定：怪物蓄力重击时，拼出 ≥5 字母单词或施放 ⚡雷冰咒 直接破招眩晕！
+    let brokeHeavy = false;
+    if (run.enemy.heavyCharging && (len >= 5 || role === 'skill')) {
+      brokeHeavy = true;
+      run.enemy.heavyCharging = false;
+      run.enemy.atb = 0;
+      run.enemyStunTimer = 3.2;
+      mul += 0.25;
+      Audio.sfx.stagger();
+      showBanner('💫 长词破招成功！打断魔物狂暴重击并眩晕 3.2 秒！', '#fde047');
     }
 
     // 暴击判定
@@ -794,9 +836,8 @@ window.WQ_Game = (() => {
     const ultAdd = Math.round((16 + boltCount * 14) * (hasRelic('ult_core') ? 1.4 : 1.0));
     run.ultCharge = Math.min(100, run.ultCharge + ultAdd);
 
-    // 根据法术卡角色结算效果（若为棋盘自由发现词，则作为奥术飞弹额外轰击，不消耗敌人回合！）
+    // 根据法术卡角色结算效果
     let totalDmgToApply = 0;
-    const role = matchedCard ? matchedCard.role : 'bonus';
 
     if (role === 'attack') {
       const dmg = Math.round(matchedCard.basePower * mul);
@@ -810,30 +851,47 @@ window.WQ_Game = (() => {
       const sh = Math.round(matchedCard.basePower * (1 + (run.combo - 1) * 0.05));
       const hpGain = Math.round(7 + len * 1.5);
       run.heroShield += sh;
+      run.heroParryTimer = 3.8; // 开启 3.8 秒黄金完美弹反窗口！
       healHero(hpGain);
-      // 护盾卡也附带一道圣光冲击波伤害，保证节奏爽快不拖沓！
       const holyDmg = Math.round((8 + len * 2) * (isCrit ? 1.4 : 1));
       totalDmgToApply += holyDmg;
       Audio.sfx.heal();
       Renderer.triggerHealFX(hpGain, sh);
-      Renderer.triggerAttackFX({ elem: 'water', isCrit: false, dmg: holyDmg, label: '✨圣光' });
+      Renderer.triggerAttackFX({ elem: 'water', isCrit: false, dmg: holyDmg, label: '✨圣盾波' });
+      if (!brokeHeavy) {
+        showBanner('🛡️ 圣光护盾展开！3.8秒内受击将触发【⚡完美弹反】！', '#7dd3fc');
+      }
     } else if (role === 'skill') {
       const dmg = Math.round(matchedCard.basePower * mul);
       totalDmgToApply += dmg;
       Audio.sfx.skill();
-      Renderer.triggerAttackFX({ elem: 'bolt', isCrit, dmg, label: '⚡元素咒' });
-      // 冰晶企鹅或长单词技能附带冰冻控制
+      Renderer.triggerAttackFX({ elem: 'bolt', isCrit, dmg, label: '⚡雷冰咒' });
+      // 击退怪物蓄力条，冰晶企鹅或 ≥6 字母附带寒冰冻结！
+      run.enemy.atb = Math.max(0, (run.enemy.atb || 0) - 0.45);
       if (save.activePet === 'penguin' || len >= 6) {
-        run.enemyFrozen = 1;
-        Renderer.addPopText(505, 118, '❄️ 寒冰冻结!', '#67e8f9', false);
+        run.enemyFrozen = 3.2;
+        Renderer.addPopText(505, 118, '❄️ 冰封 3.2秒!', '#67e8f9', false);
+      } else {
+        Renderer.addPopText(505, 118, '⚡ 击退蓄力!', '#bae6fd', false);
       }
     } else {
-      // 自由发现额外词汇（不消耗怪物行动倒计时，纯白嫖惊喜奖励！）
+      // 自由发现额外词汇惊喜奖励！
       const bonusDmg = Math.round((12 + len * 3) * mul);
       totalDmgToApply += bonusDmg;
       gainGold(5);
       Audio.sfx.skill();
       Renderer.triggerAttackFX({ elem: 'star', isCrit, dmg: bonusDmg, label: '🌟博学奖励' });
+    }
+
+    // 拆解定时炸弹反踢给怪物！
+    if (bombDefused > 0) {
+      const bombDmg = bombDefused * 26;
+      totalDmgToApply += bombDmg;
+      gainGold(bombDefused * 6);
+      setTimeout(() => {
+        Renderer.triggerAttackFX({ elem: 'fire', isCrit: true, dmg: bombDmg, label: '💣拆弹反击' });
+      }, 75);
+      showBanner(`💣 漂亮！成功拆解炸弹并反踢魔物 -${bombDmg}！`, '#fde047');
     }
 
     // 闪电宝石溅射真伤
@@ -903,13 +961,8 @@ window.WQ_Game = (() => {
         return;
       }
 
-      // 若是正常法术卡行动，推进怪物攻击回合倒计时
-      if (matchedCard) {
-        advanceEnemyTurnAndFinish(token);
-      } else {
-        run.busy = false;
-        renderBattleUI();
-      }
+      run.busy = false;
+      renderBattleUI();
     }, 290);
 
     renderBattleUI();
@@ -935,63 +988,274 @@ window.WQ_Game = (() => {
     persist();
   }
 
-  function advanceEnemyTurnAndFinish(token = run.battleToken) {
-    if (token !== run.battleToken) return;
-    if (!run.enemy || run.enemy.hp <= 0) {
-      run.busy = false;
-      renderBattleUI();
-      return;
+  // ============================================================================
+  // 实时紧迫感战斗引擎：怪物 ATB 主动猛攻 + 投掷定时炸弹 + 完美弹反 + 连击热度
+  // ============================================================================
+  function updateHudStatusOnly() {
+    const hpPct = Math.max(0, Math.min(100, (run.heroHp / run.heroMaxHp) * 100));
+    $('heroHpFill').style.width = `${hpPct}%`;
+    const parryTxt = run.heroParryTimer > 0 ? ' ⚡弹反准备' : '';
+    $('heroHpText').textContent = `${run.heroHp}/${run.heroMaxHp}` + (run.heroShield > 0 ? ` (🛡️+${run.heroShield}${parryTxt})` : '');
+
+    if (run.enemy) {
+      const ePct = Math.max(0, Math.min(100, (run.enemy.hp / run.enemy.maxHp) * 100));
+      $('enemyHpFill').style.width = `${ePct}%`;
+      $('enemyHpText').textContent = `${run.enemy.hp}/${run.enemy.maxHp}`;
     }
 
-    if (run.enemyFrozen > 0) {
-      run.enemyFrozen--;
-      run.busy = false;
-      renderBattleUI();
-      return;
-    }
+    $('hudCombo').textContent = run.combo > 1
+      ? `🔥 ${run.combo} 连击 (${Math.ceil(run.comboTimer)}s)`
+      : '✨ 准备施法';
 
-    run.enemy.turnCd--;
-    if (run.enemy.turnCd <= 0) {
-      // 怪物发动攻击！
-      run.enemy.turnCd = run.enemy.cd || 3;
-      const incoming = run.enemy.atk;
-      const hadShield = run.heroShield > 0;
+    const ultBtn = $('ultCastBtn');
+    const ultReady = run.ultCharge >= 100;
+    ultBtn.classList.toggle('ready', ultReady);
+    ultBtn.innerHTML = ultReady ? '🌟 释放星穹奥义！' : `🔮 奥义 ${run.ultCharge}%`;
+  }
+
+  // 不重建 DOM 节点原地刷新单个格子的炸弹倒计时角标，绝不打断手指连线！
+  function syncTileBombBadgeInPlace(idx) {
+    const gridEl = $('letterGrid');
+    if (!gridEl) return;
+    const tiles = gridEl.querySelectorAll('.letter-tile');
+    const tile = tiles[idx];
+    if (!tile) return;
+    const cell = run.board[idx];
+    const t = cell ? cell.bombTimer || 0 : 0;
+    let badge = tile.querySelector('.tile-bomb');
+    if (t > 0) {
+      tile.classList.add('has-bomb');
+      tile.classList.toggle('bomb-urgent', t <= 4.2);
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'tile-bomb';
+        tile.appendChild(badge);
+      }
+      const secTxt = `💣${Math.ceil(t)}s`;
+      if (badge.textContent !== secTxt) badge.textContent = secTxt;
+    } else {
+      tile.classList.remove('has-bomb', 'bomb-urgent');
+      if (badge) badge.remove();
+    }
+  }
+
+  function plantBombOnBoard() {
+    if (!run.board.length || !run.cards.length) return false;
+    const activeBombs = run.board.filter(c => c.bombTimer > 0).length;
+    if (activeBombs >= 2) return false;
+
+    // 优先投掷在当前激活法术卡的路径字母上，让孩子明确有词可拆弹反击！
+    const candidateIndices = [];
+    for (const card of run.cards) {
+      const p = findWordPath(run.board, card.wordObj.en);
+      if (p) {
+        for (const idx of p) {
+          if (!run.board[idx].bombTimer) candidateIndices.push(idx);
+        }
+      }
+    }
+    if (!candidateIndices.length) return false;
+    const targetIdx = pick(candidateIndices);
+    run.board[targetIdx].bombTimer = save.difficulty === 'guided' ? 15 : save.difficulty === 'master' ? 9.5 : 11.5;
+    syncTileBombBadgeInPlace(targetIdx);
+    return true;
+  }
+
+  function triggerBombExplosionOnHero(idx) {
+    syncTileBombBadgeInPlace(idx);
+    Audio.sfx.bombExplode();
+    const rawDmg = 14;
+    const blocked = Math.min(run.heroShield, rawDmg);
+    const dmg = rawDmg - blocked;
+    run.heroShield -= blocked;
+    run.heroHp = Math.max(0, run.heroHp - dmg);
+    Renderer.triggerBombHurtFX(dmg > 0 ? dmg : blocked);
+
+    if (dmg > 0 && run.combo > 1) {
+      run.combo = 0;
+    }
+    showBanner(dmg > 0 ? `💥 定时炸弹爆炸！受到 ${dmg} 点伤害，快拼带💣的词踢回去！` : '🛡️ 护盾抵挡了棋盘炸弹爆炸！', '#f87171');
+    updateHudStatusOnly();
+
+    if (run.heroHp <= 0) {
+      handleRunGameOver(false);
+    }
+  }
+
+  function triggerMonsterRealtimeStrike() {
+    if (!run.enemy || run.enemy.hp <= 0 || run.enemy.defeated) return;
+    const token = run.battleToken;
+    const wasHeavy = !!run.enemy.heavyCharging;
+
+    run.enemy.atb = 0;
+    run.enemy.warned75 = false;
+    run.enemy.warned90 = false;
+    run.enemy.attackCount = (run.enemy.attackCount || 0) + 1;
+    // 每隔一次普攻，下一次蓄力升级为可打断的【狂暴重击】！
+    run.enemy.heavyCharging = (run.enemy.attackCount % 2 === 1);
+
+    let incoming = wasHeavy ? Math.round(run.enemy.atk * 1.55) : run.enemy.atk;
+
+    // 判定是否处于 🛡️圣光盾 3.8 秒黄金【完美弹反】窗口！
+    if (run.heroParryTimer > 0 && run.heroShield > 0) {
+      run.heroParryTimer = 0;
+      incoming = Math.round(incoming * 0.45);
       const blocked = Math.min(run.heroShield, incoming);
       const dmg = incoming - blocked;
       run.heroShield -= blocked;
       run.heroHp = Math.max(0, run.heroHp - dmg);
 
-      if (dmg > 0) Audio.sfx.hurt();
-      else Audio.sfx.shieldBlock();
-      Renderer.triggerEnemyAttackFX(dmg, blocked);
+      const reflectDmg = (24 + run.stageIdx * 4) * (hasRelic('thorn_mail') ? 2 : 1);
+      run.ultCharge = Math.min(100, run.ultCharge + 20);
+      run.enemyStunTimer = 1.8;
 
-      // 荆棘圣盾反弹！
-      if (hadShield && hasRelic('thorn_mail') && run.heroHp > 0) {
-        setTimeout(() => {
-          if (token !== run.battleToken || !run.enemy) return;
-          applyDamageToEnemy(16);
-          Renderer.triggerAttackFX({ elem: 'bolt', dmg: 16, label: '🛡️荆棘反伤' });
-          if (run.enemy && run.enemy.hp <= 0) {
-            handleEnemyDefeated();
-            return;
-          }
-          renderBattleUI();
-        }, 260);
+      Audio.sfx.parry();
+      Renderer.triggerParryFX(reflectDmg);
+      showBanner(`⚡ 完美格挡弹反！反震魔物 -${reflectDmg} 并眩晕！`, '#fde047');
+
+      applyDamageToEnemy(reflectDmg);
+      updateHudStatusOnly();
+      if (run.enemy.hp <= 0) {
+        handleEnemyDefeated();
+      }
+      return;
+    }
+
+    // 常规魔物猛击结算
+    const hadShield = run.heroShield > 0;
+    const blocked = Math.min(run.heroShield, incoming);
+    const dmg = incoming - blocked;
+    run.heroShield -= blocked;
+    run.heroHp = Math.max(0, run.heroHp - dmg);
+
+    if (dmg > 0) {
+      Audio.sfx.hurt();
+      if (run.combo > 1) {
+        run.combo = 0;
+        showBanner('💔 遭魔物猛击，连击中断！注意头顶蓄力条及时开🛡️护盾！', '#fda4af');
+      } else if (wasHeavy) {
+        showBanner(`💥 承受魔物狂暴重击 -${dmg}！下次拼≥5字母长词可打断它！`, '#fda4af');
+      }
+    } else {
+      Audio.sfx.shieldBlock();
+      showBanner(`🛡️ 护盾稳稳挡下 ${blocked} 点攻击，连击不断！`, '#7dd3fc');
+    }
+    Renderer.triggerEnemyAttackFX(dmg, blocked);
+
+    // 魔物攻击时高概率向棋盘投掷一颗 💣 定时炸弹宝石，制造拆弹压迫感！
+    if (run.heroHp > 0 && (wasHeavy || run.enemy.isBoss || Math.random() < 0.72)) {
+      const planted = plantBombOnBoard();
+      if (planted && dmg === 0) {
+        showBanner('💣 魔物在棋盘埋下了定时炸弹！快连出带💣的单词踢回去！', '#fde047');
+      }
+    }
+
+    // 荆棘圣盾普通反伤
+    if (hadShield && hasRelic('thorn_mail') && run.heroHp > 0) {
+      setTimeout(() => {
+        if (token !== run.battleToken || !run.enemy) return;
+        applyDamageToEnemy(22);
+        Renderer.triggerAttackFX({ elem: 'bolt', dmg: 22, label: '🛡️荆棘反伤' });
+        updateHudStatusOnly();
+        if (run.enemy && run.enemy.hp <= 0) {
+          handleEnemyDefeated();
+        }
+      }, 220);
+    }
+
+    updateHudStatusOnly();
+    if (run.heroHp <= 0) {
+      setTimeout(() => {
+        if (token === run.battleToken) handleRunGameOver(false);
+      }, 320);
+    }
+  }
+
+  function isAnyBlockingModalOpen() {
+    return ['relicModal', 'resultModal', 'petModal', 'grimoireModal', 'pauseModal'].some(id => {
+      const el = $(id);
+      return el && !el.classList.contains('hidden');
+    });
+  }
+
+  function tickRealTimeCombat(dt) {
+    if ($('battleScreen').classList.contains('hidden')) return;
+    if (run.paused || isAnyBlockingModalOpen()) return;
+    if (!run.enemy || run.enemy.hp <= 0 || run.enemy.defeated || run.heroHp <= 0) return;
+
+    // 若处于 Boss 句型结界弹窗，推进结界破盾限时倒计时！
+    if (!$('sentenceModal').classList.contains('hidden') && run.bossShieldActive) {
+      run.sentenceTimer = Math.max(0, run.sentenceTimer - dt);
+      const fill = $('sentTimerFill');
+      const txt = $('sentTimerText');
+      if (fill) fill.style.width = `${(run.sentenceTimer / run.sentenceMaxTimer) * 100}%`;
+      if (txt) txt.textContent = `⏱️ 破盾倒计时 ${Math.ceil(run.sentenceTimer)}s`;
+      if (run.sentenceTimer <= 0) {
+        resolveSentenceTimeout();
+      }
+      return;
+    }
+
+    // 弹反窗口与连击热度衰减
+    if (run.heroParryTimer > 0) {
+      run.heroParryTimer = Math.max(0, run.heroParryTimer - dt);
+    }
+    if (run.combo > 1) {
+      run.comboTimer -= dt;
+      if (run.comboTimer <= 0) {
+        run.combo = 0;
+      }
+    }
+
+    // 棋盘定时炸弹倒计时
+    for (let i = 0; i < run.board.length; i++) {
+      const cell = run.board[i];
+      if (cell && cell.bombTimer > 0) {
+        cell.bombTimer -= dt;
+        if (cell.bombTimer <= 0) {
+          cell.bombTimer = 0;
+          triggerBombExplosionOnHero(i);
+          if (run.heroHp <= 0) return;
+        } else {
+          syncTileBombBadgeInPlace(i);
+        }
+      }
+    }
+
+    // 怪物冰封 / 眩晕 / 实时 ATB 蓄力推进
+    if (run.enemyFrozen > 0) {
+      run.enemyFrozen = Math.max(0, run.enemyFrozen - dt);
+    } else if (run.enemyStunTimer > 0) {
+      run.enemyStunTimer = Math.max(0, run.enemyStunTimer - dt);
+    } else {
+      const diffScale = save.difficulty === 'guided' ? 1.55 : save.difficulty === 'master' ? 0.8 : 1.0;
+      const relicScale = hasRelic('hourglass') ? 1.25 : 1.0;
+      const heavyScale = run.enemy.heavyCharging ? 1.12 : 1.0;
+      const interval = (run.enemy.speed || 7.2) * diffScale * relicScale * heavyScale;
+
+      run.enemy.atb = (run.enemy.atb || 0) + dt / interval;
+
+      if (run.enemy.atb >= 0.74 && !run.enemy.warned75) {
+        run.enemy.warned75 = true;
+        Audio.sfx.warnTick();
+      }
+      if (run.enemy.atb >= 0.88 && !run.enemy.warned90) {
+        run.enemy.warned90 = true;
+        Audio.sfx.warnTick();
       }
 
-      setTimeout(() => {
-        if (token !== run.battleToken) return;
-        if (run.heroHp <= 0) {
-          handleRunGameOver(false);
+      if (run.enemy.atb >= 1.0) {
+        if (run.busy) {
+          // 玩家正在施法动画最后 0.2s 瞬间，优先结算玩家的极限反杀/开盾！
+          run.enemy.atb = 0.99;
+        } else {
+          triggerMonsterRealtimeStrike();
           return;
         }
-        run.busy = false;
-        renderBattleUI();
-      }, 360);
-    } else {
-      run.busy = false;
-      renderBattleUI();
+      }
     }
+
+    updateHudStatusOnly();
   }
 
   // 终极必杀技：星穹奥义（满 100 能量可免费瞬发！）
@@ -1026,6 +1290,8 @@ window.WQ_Game = (() => {
     const pz = pick(sentences);
     run.sentencePuzzle = pz;
     run.sentenceChosen = [];
+    run.sentenceMaxTimer = save.difficulty === 'guided' ? 35 : save.difficulty === 'master' ? 20 : 26;
+    run.sentenceTimer = run.sentenceMaxTimer;
 
     const modal = $('sentenceModal');
     modal.classList.remove('hidden');
@@ -1035,11 +1301,38 @@ window.WQ_Game = (() => {
     }
   }
 
+  function resolveSentenceTimeout() {
+    if (!run.sentencePuzzle) return;
+    delete run.sentencePuzzle._shuffled;
+    delete run.sentencePuzzle._opts;
+    $('sentenceModal').classList.add('hidden');
+    run.bossShieldActive = false;
+    Audio.sfx.bombExplode();
+    const meteorDmg = 18;
+    const blocked = Math.min(run.heroShield, meteorDmg);
+    const dmg = meteorDmg - blocked;
+    run.heroShield -= blocked;
+    run.heroHp = Math.max(0, run.heroHp - dmg);
+    Renderer.triggerBombHurtFX(dmg > 0 ? dmg : blocked);
+    showBanner(`☄️ 结界吟唱超时！魔王释放陨石造成 ${dmg} 点伤害！`, '#f87171');
+    updateHudStatusOnly();
+    if (run.heroHp <= 0) {
+      handleRunGameOver(false);
+    }
+  }
+
   function renderSentenceModal() {
     const pz = run.sentencePuzzle;
     if (!pz) return;
     const body = $('sentenceBody');
     $('sentenceBossTitle').textContent = `🔮 ${run.enemy ? run.enemy.name : '魔王'}展开了【四年级句型结界】！`;
+    const pct = Math.max(0, Math.min(100, (run.sentenceTimer / run.sentenceMaxTimer) * 100));
+    const timerBarHtml = `
+      <div class="sent-timer-wrap">
+        <span id="sentTimerText">⏱️ 破盾倒计时 ${Math.ceil(run.sentenceTimer)}s</span>
+        <div class="sent-timer-track"><div id="sentTimerFill" style="width:${pct}%"></div></div>
+      </div>
+    `;
 
     if (pz.type === 'order') {
       if (!pz._shuffled) {
@@ -1047,6 +1340,7 @@ window.WQ_Game = (() => {
       }
       const chosenTokens = run.sentenceChosen.map(i => pz._shuffled[i].t);
       body.innerHTML = `
+        ${timerBarHtml}
         <div class="sent-prompt">
           <div class="sent-tag">✨ 连词成句破除护盾 · 直扣魔王 28% 血量！</div>
           <div class="sent-zh">中文提示：<b>${pz.zh}</b></div>
@@ -1098,6 +1392,7 @@ window.WQ_Game = (() => {
     } else {
       if (!pz._opts) pz._opts = shuffleArr(pz.opts);
       body.innerHTML = `
+        ${timerBarHtml}
         <div class="sent-prompt">
           <div class="sent-tag">🗣️ 情景对话接招 · 选出最地道的回答破盾！</div>
           <div class="sent-en-q">"${pz.q}" <button class="mini-icon-btn" id="qaReplayBtn" title="再听一遍">🔊</button></div>
@@ -1443,6 +1738,10 @@ window.WQ_Game = (() => {
             return;
           }
           Audio.sfx.invalid();
+          if (run.enemy && !run.enemyStunTimer && !run.enemyFrozen) {
+            run.enemy.atb = Math.min(0.95, (run.enemy.atb || 0) + 0.12);
+            Renderer.addPopText(505, 148, '💢怒气+12%', '#fb7185', false);
+          }
         }
         run.path = [];
         renderGridSelectionOnly();
@@ -1639,11 +1938,13 @@ window.WQ_Game = (() => {
     gridEl.innerHTML = run.board.map((cell, idx) => {
       const gCls = cell.gem ? `gem-${cell.gem}` : '';
       const dropCls = cell.dropAnim ? 'drop-in' : '';
+      const bombCls = cell.bombTimer > 0 ? `has-bomb ${cell.bombTimer <= 4.2 ? 'bomb-urgent' : ''}` : '';
       cell.dropAnim = 0;
       return `
-        <div class="letter-tile ${gCls} ${dropCls}" data-idx="${idx}">
+        <div class="letter-tile ${gCls} ${dropCls} ${bombCls}" data-idx="${idx}">
           <span class="tile-ch">${cell.gem === 'wild' ? '?' : cell.ch.toUpperCase()}</span>
           ${cell.gem ? `<span class="tile-gem">${gemIcons[cell.gem]}</span>` : ''}
+          ${cell.bombTimer > 0 ? `<span class="tile-bomb">💣${Math.ceil(cell.bombTimer)}s</span>` : ''}
         </div>
       `;
     }).join('');
@@ -1931,7 +2232,7 @@ window.WQ_Game = (() => {
   }
 
   function hideAllModals() {
-    ['sentenceModal', 'relicModal', 'resultModal', 'petModal', 'grimoireModal'].forEach(id => {
+    ['sentenceModal', 'relicModal', 'resultModal', 'petModal', 'grimoireModal', 'pauseModal'].forEach(id => {
       const el = $(id);
       if (el) el.classList.add('hidden');
     });
@@ -1960,10 +2261,22 @@ window.WQ_Game = (() => {
       pet: getActivePet(),
       petLv: getPetLv(),
       heroShield: run.heroShield,
+      heroParryTimer: run.heroParryTimer,
       enemy: run.enemy,
       enemyFrozen: run.enemyFrozen,
+      enemyStunTimer: run.enemyStunTimer,
       bossShieldActive: run.bossShieldActive
     }));
+
+    // 启动 60FPS 实时紧迫感战斗主循环
+    let lastTick = performance.now();
+    function combatLoop(now) {
+      const dt = Math.min(0.1, Math.max(0, (now - lastTick) / 1000));
+      lastTick = now;
+      tickRealTimeCombat(dt);
+      requestAnimationFrame(combatLoop);
+    }
+    requestAnimationFrame(combatLoop);
 
     bindBoardInteractions();
 
@@ -2004,9 +2317,23 @@ window.WQ_Game = (() => {
       renderGridSelectionOnly();
     };
 
+    if ($('pauseBtn')) {
+      $('pauseBtn').onclick = () => {
+        run.paused = true;
+        $('pauseModal').classList.remove('hidden');
+      };
+    }
+    if ($('resumeBattleBtn')) {
+      $('resumeBattleBtn').onclick = () => {
+        run.paused = false;
+        $('pauseModal').classList.add('hidden');
+      };
+    }
+
     $('retreatBtn').onclick = () => {
       run.battleToken = (run.battleToken || 0) + 1;
       run.busy = false;
+      run.paused = false;
       run.isDragging = false;
       hideAllModals();
       $('battleScreen').classList.add('hidden');
@@ -2058,6 +2385,7 @@ window.WQ_Game = (() => {
       executeSpellCast,
       castUltimateSkill,
       resolveSentenceSuccess,
+      tickRealTimeCombat,
       run
     }
   };

@@ -172,6 +172,22 @@ window.WQ_Audio = (() => {
     },
     boss() {
       [196, 185, 164.81, 146.83].forEach((f, i) => tone(f, 0.22, 'sawtooth', 0.14, null, i * 0.11));
+    },
+    warnTick() {
+      tone(880, 0.055, 'square', 0.06, 660);
+    },
+    parry() {
+      tone(1046.5, 0.1, 'triangle', 0.2, 1567.98);
+      tone(1318.5, 0.22, 'sine', 0.18, null, 0.05);
+      noiseBurst(0.12, 0.16, 0.02);
+    },
+    stagger() {
+      [587.33, 880, 1174.66].forEach((f, i) => tone(f, 0.16, 'triangle', 0.17, null, i * 0.04));
+      noiseBurst(0.18, 0.2, 0.04);
+    },
+    bombExplode() {
+      noiseBurst(0.28, 0.26);
+      tone(120, 0.28, 'sawtooth', 0.22, 42);
     }
   };
 

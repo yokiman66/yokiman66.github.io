@@ -134,6 +134,37 @@ window.WQ_Renderer = (() => {
     }, 150);
   }
 
+  function triggerParryFX(reflectDmg) {
+    anim.enemyLunge = 0.85;
+    anim.heroLunge = 0.7;
+    shake = 10;
+    zoomKick = 0.045;
+    flashColor = '#fde047';
+    flashAlpha = 0.32;
+    slashArcs.push({ x: 205, y: 210, r: 62, col: '#fde047', life: 0.35, maxLife: 0.35 });
+    addPopText(175, 132, '⚡完美弹反!!', '#fde047', true);
+    triggerAttackFX({ elem: 'bolt', isCrit: true, dmg: reflectDmg, label: '⚡弹反' });
+  }
+
+  function triggerBombHurtFX(dmg) {
+    anim.heroHurt = 1.1;
+    shake = 11;
+    flashColor = '#ef4444';
+    flashAlpha = 0.35;
+    for (let i = 0; i < 24; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 70 + Math.random() * 160;
+      particles.push({
+        x: 175, y: 205,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        r: 3 + Math.random() * 4,
+        col: i % 2 === 0 ? '#fb923c' : '#ef4444',
+        life: 0.55, maxLife: 0.55
+      });
+    }
+    addPopText(170, 152, `💣炸弹爆炸 -${dmg}!`, '#f87171', true);
+  }
+
   function triggerUltimateFX(dmg) {
     anim.heroLunge = 1.2;
     anim.petLunge = 1.2;
@@ -566,14 +597,15 @@ window.WQ_Renderer = (() => {
     ctx.fill();
     ctx.restore();
 
-    // 圣光护盾罩
+    // 圣光护盾罩（若处于完美弹反窗口则闪耀金芒！）
     if (st && st.heroShield > 0) {
+      const parryActive = st.heroParryTimer > 0;
       ctx.save();
-      ctx.strokeStyle = '#38bdf8';
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = parryActive ? '#fde047' : '#38bdf8';
+      ctx.fillStyle = parryActive ? 'rgba(250, 204, 21, 0.2)' : 'rgba(56, 189, 248, 0.14)';
+      ctx.lineWidth = parryActive ? 3.2 : 2.5;
       ctx.beginPath();
-      ctx.arc(0, -45, 52 + Math.sin(time * 6) * 2, 0, Math.PI * 2);
+      ctx.arc(0, -45, 52 + Math.sin(time * 8) * 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -590,12 +622,27 @@ window.WQ_Renderer = (() => {
     const floatShapes = ['bat', 'owl', 'ghost', 'cloud', 'dragon'];
     const isFloat = floatShapes.includes(e.shape);
     const bob = Math.sin(time * (isFloat ? 4.2 : 3.2)) * (isFloat ? 8 : 3.5);
-    const ex = 505 - anim.enemyLunge * 54 + anim.enemyHurt * 14;
+    const atb = Math.max(0, Math.min(1, e.atb || 0));
+    const rageJitter = (atb >= 0.75 && !st.enemyFrozen && !st.enemyStunTimer) ? Math.sin(time * 42) * 3.2 : 0;
+    const ex = 505 - anim.enemyLunge * 54 + anim.enemyHurt * 14 + rageJitter;
     const ey = (isFloat ? GROUND_Y - 26 : GROUND_Y) + bob;
 
     ctx.save();
     ctx.translate(ex, ey);
     ctx.scale(sc, sc);
+
+    // 狂暴重击蓄力红光气焰
+    if (e.heavyCharging && !st.enemyStunTimer) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, -32, 46 + Math.sin(time * 14) * 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (anim.enemyHurt > 0.25) {
       ctx.filter = 'brightness(1.75)';
@@ -687,7 +734,7 @@ window.WQ_Renderer = (() => {
     ctx.fill();
 
     // 即将攻击时愤怒挑眉！
-    if (e.turnCd <= 1) {
+    if (atb >= 0.65 || e.heavyCharging) {
       ctx.strokeStyle = '#fde047';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -716,6 +763,18 @@ window.WQ_Renderer = (() => {
       ctx.stroke();
     }
 
+    // 破招眩晕星星特效
+    if (st.enemyStunTimer > 0) {
+      ctx.save();
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 16px sans-serif';
+      for (let k = 0; k < 3; k++) {
+        const ang = time * 4.5 + (k * Math.PI * 2) / 3;
+        ctx.fillText('⭐', Math.cos(ang) * 26 - 8, -76 + Math.sin(ang) * 7);
+      }
+      ctx.restore();
+    }
+
     // Boss 句型语法结界护盾
     if (st.bossShieldActive) {
       ctx.save();
@@ -733,27 +792,51 @@ window.WQ_Renderer = (() => {
     ctx.filter = 'none';
     ctx.restore();
 
-    // 怪物头顶攻击意图胶囊
+    // 怪物头顶实时 ATB 蓄力攻击条 + 攻击预警胶囊！
     const intentX = ex;
-    const intentY = ey - (isBoss ? 122 : 88);
+    const intentY = ey - (isBoss ? 126 : 92);
     ctx.save();
     ctx.translate(intentX, intentY);
-    const urgent = e.turnCd <= 1 && !st.enemyFrozen;
-    ctx.fillStyle = urgent ? 'rgba(220, 38, 38, 0.88)' : 'rgba(15, 23, 42, 0.82)';
-    ctx.strokeStyle = urgent ? '#fde047' : 'rgba(255,255,255,0.28)';
-    ctx.lineWidth = 1.6;
-    roundRect(-58, -14, 116, 26, 13);
+    const urgent = atb >= 0.72 && !st.enemyFrozen && !st.enemyStunTimer;
+    const boxW = e.heavyCharging ? 162 : 136;
+    ctx.fillStyle = urgent ? 'rgba(185, 28, 28, 0.92)' : 'rgba(15, 23, 42, 0.86)';
+    ctx.strokeStyle = e.heavyCharging ? '#f43f5e' : urgent ? '#fde047' : 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = urgent || e.heavyCharging ? 2.2 : 1.5;
+    roundRect(-boxW / 2, -18, boxW, 34, 11);
     ctx.fill();
     ctx.stroke();
+
+    // ATB 进度槽
+    const barW = boxW - 18;
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    roundRect(-barW / 2, 6, barW, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = st.enemyFrozen > 0
+      ? '#67e8f9'
+      : st.enemyStunTimer > 0
+        ? '#fde047'
+        : e.heavyCharging
+          ? '#fb7185'
+          : urgent
+            ? '#fde047'
+            : '#fb923c';
+    roundRect(-barW / 2, 6, barW * atb, 6, 3);
+    ctx.fill();
+
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 12px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.font = 'bold 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
     ctx.textAlign = 'center';
+    const nextDmg = e.heavyCharging ? Math.round(e.atk * 1.55) : e.atk;
     const intentTxt = st.enemyFrozen > 0
-      ? '❄️ 已冰冻暂停'
-      : urgent
-        ? `⚠️ 下回合攻 ${e.atk}`
-        : `⏳ ${e.turnCd}回合后攻 ${e.atk}`;
-    ctx.fillText(intentTxt, 0, 3);
+      ? `❄️ 冰封 ${st.enemyFrozen.toFixed(1)}s`
+      : st.enemyStunTimer > 0
+        ? `💫 破招眩晕 ${st.enemyStunTimer.toFixed(1)}s`
+        : e.heavyCharging
+          ? `💀重击 ${nextDmg} (≥5词打断!)`
+          : urgent
+            ? `⚠️ 即将猛击 ${nextDmg}!`
+            : `⚔️ 蓄力攻 ${nextDmg}`;
+    ctx.fillText(intentTxt, 0, -2);
     ctx.restore();
   }
 
@@ -858,6 +941,8 @@ window.WQ_Renderer = (() => {
     triggerAttackFX,
     triggerHealFX,
     triggerEnemyAttackFX,
+    triggerParryFX,
+    triggerBombHurtFX,
     triggerUltimateFX,
     addPopText,
     setVictoryPose
