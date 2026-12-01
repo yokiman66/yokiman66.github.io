@@ -583,6 +583,12 @@ window.WQ_Game = (() => {
   }
 
   function spawnCurrentStageEnemy() {
+    run.battleToken = (run.battleToken || 0) + 1;
+    run.busy = false;
+    run.isDragging = false;
+    run.dragMoved = false;
+    run.pointerId = null;
+    run.typedChars = [];
     run.path = [];
     run.hintPath = [];
     run.enemyFrozen = 0;
@@ -873,8 +879,9 @@ window.WQ_Game = (() => {
       totalDmgToApply = Math.max(2, Math.round(totalDmgToApply * 0.25));
     }
 
+    const token = run.battleToken;
     setTimeout(() => {
-      if (!run.enemy) { run.busy = false; return; }
+      if (token !== run.battleToken || !run.enemy) { run.busy = false; return; }
       applyDamageToEnemy(totalDmgToApply);
 
       if (run.enemy.hp <= 0) {
@@ -898,7 +905,7 @@ window.WQ_Game = (() => {
 
       // 若是正常法术卡行动，推进怪物攻击回合倒计时
       if (matchedCard) {
-        advanceEnemyTurnAndFinish();
+        advanceEnemyTurnAndFinish(token);
       } else {
         run.busy = false;
         renderBattleUI();
@@ -928,7 +935,8 @@ window.WQ_Game = (() => {
     persist();
   }
 
-  function advanceEnemyTurnAndFinish() {
+  function advanceEnemyTurnAndFinish(token = run.battleToken) {
+    if (token !== run.battleToken) return;
     if (!run.enemy || run.enemy.hp <= 0) {
       run.busy = false;
       renderBattleUI();
@@ -958,8 +966,9 @@ window.WQ_Game = (() => {
       Renderer.triggerEnemyAttackFX(dmg, blocked);
 
       // 荆棘圣盾反弹！
-      if (hadShield && hasRelic('thorn_mail')) {
+      if (hadShield && hasRelic('thorn_mail') && run.heroHp > 0) {
         setTimeout(() => {
+          if (token !== run.battleToken || !run.enemy) return;
           applyDamageToEnemy(16);
           Renderer.triggerAttackFX({ elem: 'bolt', dmg: 16, label: '🛡️荆棘反伤' });
           if (run.enemy && run.enemy.hp <= 0) {
@@ -971,6 +980,7 @@ window.WQ_Game = (() => {
       }
 
       setTimeout(() => {
+        if (token !== run.battleToken) return;
         if (run.heroHp <= 0) {
           handleRunGameOver(false);
           return;
@@ -994,7 +1004,9 @@ window.WQ_Game = (() => {
     Renderer.triggerUltimateFX(dmg);
     healHero(12);
 
+    const token = run.battleToken;
     setTimeout(() => {
+      if (token !== run.battleToken || !run.enemy) { run.busy = false; return; }
       applyDamageToEnemy(dmg);
       if (run.enemy.hp <= 0) {
         handleEnemyDefeated();
@@ -1117,6 +1129,7 @@ window.WQ_Game = (() => {
     delete run.sentencePuzzle._opts;
     $('sentenceModal').classList.add('hidden');
     run.bossShieldActive = false;
+    run.busy = true;
     Audio.speak(spokenSentence, 0.92);
     Audio.sfx.ultimate();
 
@@ -1125,12 +1138,15 @@ window.WQ_Game = (() => {
     Renderer.triggerUltimateFX(shieldBreakDmg);
     showBanner('💥 语法结界粉碎！对魔王造成巨额真实伤害！', '#fde047');
 
+    const token = run.battleToken;
     setTimeout(() => {
+      if (token !== run.battleToken || !run.enemy) { run.busy = false; return; }
       applyDamageToEnemy(shieldBreakDmg);
       if (run.enemy && run.enemy.hp <= 0) {
         handleEnemyDefeated();
         return;
       }
+      run.busy = false;
       renderBattleUI();
     }, 350);
   }
@@ -1139,6 +1155,14 @@ window.WQ_Game = (() => {
   // 击败怪物、肉鸽圣物三选一与通关结算
   // ============================================================================
   function handleEnemyDefeated() {
+    if (!run.enemy || run.enemy.defeated) return;
+    run.enemy.defeated = true;
+    run.battleToken = (run.battleToken || 0) + 1;
+    const token = run.battleToken;
+    run.busy = true;
+    run.isDragging = false;
+    run.pointerId = null;
+
     const wasBoss = run.enemy && run.enemy.isBoss;
     Audio.sfx.victory();
     gainGold(wasBoss ? 38 : 16);
@@ -1159,7 +1183,9 @@ window.WQ_Game = (() => {
       if (clearedFloor % 2 === 1) {
         openRelicDraftModal(() => spawnCurrentStageEnemy());
       } else {
-        setTimeout(() => spawnCurrentStageEnemy(), 650);
+        setTimeout(() => {
+          if (token === run.battleToken) spawnCurrentStageEnemy();
+        }, 650);
       }
       return;
     }
@@ -1174,7 +1200,9 @@ window.WQ_Game = (() => {
       const prevStars = save.islandStars[run.island.id] || 0;
       if (stars > prevStars) save.islandStars[run.island.id] = stars;
       persist();
-      setTimeout(() => handleRunGameOver(true, stars), 650);
+      setTimeout(() => {
+        if (token === run.battleToken) handleRunGameOver(true, stars);
+      }, 650);
       return;
     }
 
@@ -1183,7 +1211,9 @@ window.WQ_Game = (() => {
     if (run.stageIdx <= 2) {
       openRelicDraftModal(() => spawnCurrentStageEnemy());
     } else {
-      setTimeout(() => spawnCurrentStageEnemy(), 550);
+      setTimeout(() => {
+        if (token === run.battleToken) spawnCurrentStageEnemy();
+      }, 550);
     }
   }
 
@@ -1975,6 +2005,9 @@ window.WQ_Game = (() => {
     };
 
     $('retreatBtn').onclick = () => {
+      run.battleToken = (run.battleToken || 0) + 1;
+      run.busy = false;
+      run.isDragging = false;
       hideAllModals();
       $('battleScreen').classList.add('hidden');
       $('menuScreen').classList.remove('hidden');
@@ -2020,6 +2053,11 @@ window.WQ_Game = (() => {
       buildFreshBoardForCards,
       collapseAndRefillBoard,
       replaceOneSpellCard,
+      startRun,
+      evaluatePathString,
+      executeSpellCast,
+      castUltimateSkill,
+      resolveSentenceSuccess,
       run
     }
   };
