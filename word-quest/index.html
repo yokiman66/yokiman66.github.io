@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>单词勇者：魔方大陆 · 四年级奇幻英语益智冒险</title>
+  <style>
+    :root {
+      --bg-deep: #0b1022;
+      --bg-panel: rgba(17, 24, 46, 0.92);
+      --border-soft: rgba(148, 163, 184, 0.2);
+      --gold: #facc15;
+      --cyan: #38bdf8;
+      --pink: #f472b6;
+      --green: #4ade80;
+      --purple: #a855f7;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%;
+      background: radial-gradient(circle at 50% 20%, #1e1b4b 0%, #090d1a 100%);
+      color: #f8fafc;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      user-select: none; -webkit-user-select: none;
+      overflow-x: hidden;
+    }
+    button { font-family: inherit; cursor: pointer; border: none; outline: none; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .hidden { display: none !important; }
+
+    /* ================= 主菜单与世界地图界面 ================= */
+    #menuScreen {
+      min-height: 100dvh;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 16px 18px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .top-nav {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap;
+    }
+    .hub-back {
+      display: inline-flex; align-items: center; gap: 6px;
+      color: #cbd5e1; text-decoration: none; font-size: 13px; font-weight: 600;
+      padding: 7px 14px; border-radius: 999px;
+      background: rgba(255,255,255,0.07); border: 1px solid var(--border-soft);
+      transition: background .15s, transform .1s;
+    }
+    .hub-back:hover { background: rgba(255,255,255,0.14); }
+    .audio-toggles { display: flex; gap: 8px; }
+    .pill-btn {
+      padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+      color: #e2e8f0; background: rgba(255,255,255,0.08);
+      border: 1px solid var(--border-soft); transition: all .15s;
+    }
+    .pill-btn:hover { background: rgba(255,255,255,0.16); }
+
+    .hero-banner {
+      background: linear-gradient(135deg, rgba(49, 46, 129, 0.85), rgba(30, 27, 75, 0.92));
+      border: 1px solid rgba(129, 140, 248, 0.35);
+      border-radius: 20px;
+      padding: 18px 22px;
+      box-shadow: 0 14px 36px rgba(0,0,0,0.42);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .brand-block h1 {
+      font-size: clamp(22px, 3.2vw, 31px);
+      letter-spacing: 1px;
+      background: linear-gradient(90deg, #fde047, #38bdf8, #f472b6);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 5px;
+    }
+    .brand-sub { font-size: 13.5px; color: #cbd5e1; }
+    .wallet-strip {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    }
+    .stat-badge {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(255,255,255,0.12);
+      padding: 7px 13px; border-radius: 12px; font-size: 13px;
+    }
+    .stat-badge b { color: var(--gold); margin-left: 4px; }
+
+    /* 模式工具栏与难度选择 */
+    .menu-controls-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border-soft);
+      border-radius: 16px; padding: 12px 16px;
+    }
+    .diff-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .diff-label { font-size: 13px; color: #94a3b8; font-weight: 700; }
+    .diff-chip {
+      padding: 7px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+      color: #cbd5e1; background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.14); transition: all .15s;
+    }
+    .diff-chip.active {
+      background: linear-gradient(135deg, #38bdf8, #2563eb);
+      color: #fff; border-color: #bae6fd;
+      box-shadow: 0 0 14px rgba(56,189,248,0.45);
+    }
+    .hub-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .action-btn {
+      padding: 8px 15px; border-radius: 12px; font-size: 13px; font-weight: 800;
+      color: #fff; background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.18);
+      transition: transform .1s, background .15s;
+    }
+    .action-btn:hover { background: rgba(255,255,255,0.18); transform: translateY(-1px); }
+    .action-btn.gold {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      border-color: #fde047; box-shadow: 0 3px 0 #9a3412;
+    }
+    .action-btn.purple {
+      background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+      border-color: #ddd6fe; box-shadow: 0 3px 0 #4c1d95;
+    }
+
+    /* 八大岛屿世界地图网格 */
+    .section-hdr {
+      display: flex; justify-content: space-between; align-items: baseline;
+      padding: 0 4px;
+    }
+    .section-hdr h2 { font-size: 17px; color: #e2e8f0; }
+    .section-hdr span { font-size: 12.5px; color: #94a3b8; }
+
+    #islandMapGrid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    .island-card {
+      background: linear-gradient(160deg, rgba(30, 41, 59, 0.88), rgba(15, 23, 42, 0.94));
+      border: 1.5px solid rgba(255,255,255,0.12);
+      border-top: 3px solid var(--isl-accent, #818cf8);
+      border-radius: 16px;
+      padding: 14px;
+      cursor: pointer;
+      transition: transform .15s, box-shadow .15s, border-color .15s;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .island-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--isl-accent, #818cf8);
+      box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+    }
+    .isl-head { display: flex; justify-content: space-between; align-items: center; }
+    .isl-icon { font-size: 28px; }
+    .isl-stars { font-size: 13px; color: var(--gold); letter-spacing: 1px; }
+    .isl-name { font-size: 15.5px; font-weight: 800; color: #fff; margin-top: 2px; }
+    .isl-sub { font-size: 11.5px; color: #94a3b8; font-weight: 600; }
+    .isl-prog {
+      margin-top: 6px; font-size: 12px; color: #bae6fd;
+      background: rgba(56, 189, 248, 0.12); padding: 4px 9px; border-radius: 999px;
+      align-self: flex-start; font-weight: 700;
+    }
+
+    /* 每日冒险委托栏 */
+    .missions-panel {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border-soft);
+      border-radius: 16px; padding: 12px 16px;
+    }
+    .missions-title { font-size: 13px; font-weight: 800; color: #93c5fd; margin-bottom: 8px; }
+    #dailyMissionsList { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .mission-row {
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 11px; padding: 8px 11px; font-size: 12.5px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .mission-row.claimed { opacity: 0.55; }
+    .m-reward { color: var(--gold); font-weight: 800; white-space: nowrap; }
+    .m-done { color: var(--green); font-weight: 800; white-space: nowrap; }
+    .btn-claim {
+      padding: 4px 10px; border-radius: 999px; background: var(--gold); color: #0f172a;
+      font-weight: 800; font-size: 12px; white-space: nowrap;
+    }
+
+    /* ================= 战斗与 5×5 魔法连线棋盘主舞台 ================= */
+    #battleScreen {
+      width: 100vw; height: 100dvh;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 25%, #1e1b4b 0%, #080c18 100%);
+    }
+    .battle-topbar {
+      height: 46px; flex-shrink: 0;
+      padding: 0 14px;
+      background: rgba(9, 13, 26, 0.82);
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .bt-left, .bt-right { display: flex; align-items: center; gap: 8px; }
+    #hudStageTitle { font-size: 14.5px; font-weight: 800; color: #f1f5f9; }
+    .combo-pill {
+      padding: 4px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+      background: rgba(250, 204, 21, 0.16); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.35);
+    }
+    .gold-pill {
+      padding: 4px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+      background: rgba(255,255,255,0.08); color: #fde047;
+    }
+
+    /* 左右双栏（横屏桌面/平板）与上下分栏（竖屏手机）自适应竞技场 */
+    .battle-arena {
+      flex: 1; min-height: 0;
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 14px;
+      padding: 12px 16px;
+      max-width: 1320px; width: 100%; margin: 0 auto;
+    }
+
+    /* 左侧：战斗动画舞台 + 血条 + 圣物栏 + 双语单词记忆横幅 */
+    .stage-col {
+      min-height: 0;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .canvas-card {
+      position: relative;
+      flex: 1; min-height: 190px;
+      border-radius: 18px; overflow: hidden;
+      border: 1.5px solid rgba(255,255,255,0.15);
+      box-shadow: 0 12px 34px rgba(0,0,0,0.5);
+      background: #131933;
+    }
+    #battleCanvas { width: 100%; height: 100%; display: block; }
+
+    .fighters-hud {
+      position: absolute; top: 10px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; gap: 14px;
+      pointer-events: none; z-index: 3;
+    }
+    .hp-box {
+      width: min(230px, 45%);
+      background: rgba(9, 13, 26, 0.76);
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 12px; padding: 6px 10px;
+      backdrop-filter: blur(4px);
+    }
+    .hp-label-row {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 800; margin-bottom: 4px;
+    }
+    .hp-track {
+      height: 10px; background: rgba(255,255,255,0.14);
+      border-radius: 999px; overflow: hidden;
+    }
+    .hp-fill { height: 100%; border-radius: 999px; transition: width .25s ease; }
+    .hp-fill.hero { background: linear-gradient(90deg, #22c55e, #4ade80); }
+    .hp-fill.enemy { background: linear-gradient(90deg, #f43f5e, #fb923c); }
+    .hp-num { font-size: 11px; color: #cbd5e1; margin-top: 3px; text-align: right; }
+
+    #battleBanner {
+      position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+      background: rgba(9, 13, 26, 0.82);
+      border: 1px solid rgba(255,255,255,0.18);
+      padding: 5px 16px; border-radius: 999px;
+      font-size: 13px; font-weight: 800; white-space: nowrap;
+      z-index: 3; pointer-events: none;
+    }
+    #battleBanner.pop { animation: bannerPop .35s ease; }
+    @keyframes bannerPop {
+      0% { transform: translateX(-50%) scale(0.8); opacity: 0.3; }
+      70% { transform: translateX(-50%) scale(1.06); }
+      100% { transform: translateX(-50%) scale(1); opacity: 1; }
+    }
+
+    #wordTeachBar {
+      background: linear-gradient(90deg, rgba(30, 41, 59, 0.92), rgba(23, 37, 84, 0.92));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 14px;
+      padding: 9px 14px;
+      min-height: 44px;
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+      font-size: 13.5px;
+    }
+    #wordTeachBar.flash { animation: teachGlow .5s ease; }
+    @keyframes teachGlow {
+      0% { box-shadow: 0 0 0 rgba(56,189,248,0); transform: scale(0.98); }
+      50% { box-shadow: 0 0 22px rgba(56,189,248,0.55); transform: scale(1.01); }
+      100% { box-shadow: 0 0 0 rgba(56,189,248,0); transform: scale(1); }
+    }
+    .wt-word { font-size: 17px; font-weight: 900; color: #fde047; letter-spacing: 0.8px; }
+    .wt-ph { font-size: 12.5px; color: #93c5fd; }
+    .wt-zh { font-weight: 800; color: #fff; }
+    .wt-tag { background: #a855f7; color: #fff; font-size: 11px; padding: 2px 7px; border-radius: 999px; font-weight: 800; }
+    .wt-ex { font-size: 12.5px; color: #cbd5e1; font-style: italic; }
+
+    #activeRelicsBar {
+      display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px;
+    }
+    .relic-pill {
+      font-size: 11.5px; font-weight: 700; color: #fde68a;
+      background: rgba(250, 204, 21, 0.12);
+      border: 1px solid rgba(250, 204, 21, 0.3);
+      padding: 3px 10px; border-radius: 999px; cursor: help;
+    }
+
+    /* 右侧：3 张魔法咒语卡 + 5×5 宝石字母矩阵 */
+    .board-col {
+      min-height: 0;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+      background: rgba(13, 19, 38, 0.78);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 20px;
+      padding: 10px 12px;
+    }
+    #spellCardsRow {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    }
+    .spell-card {
+      background: rgba(30, 41, 59, 0.85);
+      border: 1.5px solid rgba(255,255,255,0.14);
+      border-radius: 13px; padding: 7px 8px;
+      cursor: pointer; transition: all .15s;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
+    }
+    .spell-card:hover { transform: translateY(-2px); }
+    .spell-card.role-attack.selected { border-color: #fb923c; background: rgba(154, 52, 18, 0.35); box-shadow: 0 0 14px rgba(251,146,60,0.3); }
+    .spell-card.role-shield.selected { border-color: #38bdf8; background: rgba(3, 105, 161, 0.35); box-shadow: 0 0 14px rgba(56,189,248,0.3); }
+    .spell-card.role-skill.selected { border-color: #c084fc; background: rgba(109, 40, 217, 0.35); box-shadow: 0 0 14px rgba(192,132,252,0.3); }
+    .sc-top { display: flex; justify-content: space-between; align-items: center; }
+    .sc-role { font-size: 11px; font-weight: 800; color: #cbd5e1; }
+    .sc-speak {
+      width: 24px; height: 24px; border-radius: 50%;
+      background: rgba(255,255,255,0.12); color: #fff; font-size: 12px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .sc-speak:hover { background: rgba(56,189,248,0.45); }
+    .sc-meaning { display: flex; align-items: center; gap: 4px; font-size: 13.5px; font-weight: 800; color: #fff; }
+    .sc-clue {
+      font-family: "Courier New", ui-monospace, monospace;
+      font-size: 13.5px; font-weight: 900; color: #fde047;
+      background: rgba(0,0,0,0.28); border-radius: 7px; padding: 3px 5px;
+      text-align: center; letter-spacing: 0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .sc-clue.listening { color: #67e8f9; }
+    .sc-foot { font-size: 10.5px; color: #94a3b8; text-align: center; }
+
+    /* 当前选字预览条 */
+    .preview-strip {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      background: rgba(7, 11, 22, 0.7);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 11px; padding: 6px 10px; min-height: 36px;
+    }
+    #currentWordPreview { font-size: 13px; color: #cbd5e1; font-weight: 700; }
+    #currentWordPreview.valid { color: #4ade80; }
+    .mini-cast-btn {
+      padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 800;
+      background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff;
+    }
+    .mini-clear-btn {
+      padding: 4px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+      background: rgba(255,255,255,0.12); color: #cbd5e1;
+    }
+
+    /* 5×5 魔法宝石矩阵 */
+    .grid-wrap {
+      position: relative;
+      flex: 1; min-height: 0;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .grid-box {
+      position: relative;
+      width: min(100%, 360px);
+      aspect-ratio: 1 / 1;
+      max-height: 100%;
+    }
+    #pathSvg {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 4;
+    }
+    #letterGrid {
+      width: 100%; height: 100%;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      grid-template-rows: repeat(5, 1fr);
+      gap: 7px;
+      touch-action: none;
+    }
+    .letter-tile {
+      position: relative;
+      background: linear-gradient(180deg, #2b3964 0%, #1b2544 100%);
+      border: 1.5px solid rgba(148, 163, 184, 0.32);
+      border-radius: 13px;
+      box-shadow: 0 4px 0 #0f172a, inset 0 1px 0 rgba(255,255,255,0.18);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      transition: transform .09s, background .12s, border-color .12s, box-shadow .12s;
+      z-index: 2;
+    }
+    .letter-tile.drop-in { animation: tileDrop .24s cubic-bezier(.22,1.25,.5,1); }
+    @keyframes tileDrop {
+      0% { transform: translateY(-18px) scale(0.88); opacity: 0.35; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .tile-ch {
+      font-size: clamp(18px, 2.5vw, 25px);
+      font-weight: 900; color: #f8fafc;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+      pointer-events: none;
+    }
+    .tile-gem {
+      position: absolute; top: 2px; right: 4px;
+      font-size: 12px; pointer-events: none;
+    }
+    /* 元素宝石高亮边框 */
+    .letter-tile.gem-fire { border-color: #fb923c; background: linear-gradient(180deg, #5c2818, #36150d); }
+    .letter-tile.gem-gold { border-color: #facc15; background: linear-gradient(180deg, #524114, #2f2409); }
+    .letter-tile.gem-heart { border-color: #f472b6; background: linear-gradient(180deg, #591c42, #330f26); }
+    .letter-tile.gem-bolt { border-color: #38bdf8; background: linear-gradient(180deg, #164463, #0e283b); }
+    .letter-tile.gem-wild {
+      border-color: #fde047;
+      background: linear-gradient(135deg, #ec4899, #8b5cf6, #06b6d4);
+      animation: rainbowPulse 2.4s infinite linear;
+    }
+    @keyframes rainbowPulse {
+      0%, 100% { filter: brightness(1); }
+      50% { filter: brightness(1.22); }
+    }
+    .letter-tile.hint {
+      border-color: #4ade80 !important;
+      box-shadow: 0 0 16px rgba(74, 222, 128, 0.7), 0 4px 0 #0f172a;
+      animation: hintBounce .8s infinite alternate;
+    }
+    @keyframes hintBounce {
+      from { transform: scale(1); }
+      to { transform: scale(1.06); }
+    }
+    .letter-tile.active {
+      transform: translateY(2px) scale(1.05);
+      background: linear-gradient(180deg, #38bdf8, #2563eb) !important;
+      border-color: #fde047 !important;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.75), 0 2px 0 #1e3a8a;
+      z-index: 5;
+    }
+    .letter-tile.last {
+      border-color: #ffffff !important;
+      box-shadow: 0 0 22px rgba(250, 204, 21, 0.95);
+    }
+
+    /* 底部法术辅助工具腰带 */
+    .board-tools {
+      display: grid; grid-template-columns: 1fr 1fr 1.35fr; gap: 8px;
+    }
+    .tool-btn {
+      padding: 9px 8px; border-radius: 12px; font-size: 13px; font-weight: 800;
+      color: #e2e8f0; background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.16);
+      transition: all .15s;
+    }
+    .tool-btn:hover { background: rgba(255,255,255,0.16); }
+    #ultCastBtn {
+      background: rgba(88, 28, 135, 0.45);
+      border-color: rgba(192, 132, 252, 0.35);
+      color: #e9d5ff;
+    }
+    #ultCastBtn.ready {
+      background: linear-gradient(135deg, #f59e0b, #ec4899);
+      border-color: #fef08a; color: #fff;
+      box-shadow: 0 0 18px rgba(250, 204, 21, 0.65);
+      animation: hintBounce .6s infinite alternate;
+    }
+
+    /* ================= 通用弹窗（句型结界 / 圣物三选一 / 萌宠工坊 / 魔典 / 结算） ================= */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(5, 8, 18, 0.82);
+      backdrop-filter: blur(6px);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .modal-card {
+      width: min(640px, 95vw);
+      max-height: 90dvh;
+      overflow-y: auto;
+      background: linear-gradient(180deg, #17203d 0%, #0f162b 100%);
+      border: 1.5px solid rgba(148, 163, 184, 0.28);
+      border-radius: 22px;
+      padding: 22px 24px;
+      box-shadow: 0 20px 55px rgba(0,0,0,0.65);
+    }
+    .modal-card.wide { width: min(840px, 96vw); }
+    .modal-hdr {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px; gap: 10px;
+    }
+    .modal-hdr h2 { font-size: 21px; color: #fde047; }
+    .btn-primary {
+      padding: 10px 24px; border-radius: 999px; font-size: 15px; font-weight: 800;
+      background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff;
+      box-shadow: 0 4px 0 #9a3412;
+    }
+    .btn-secondary {
+      padding: 9px 18px; border-radius: 999px; font-size: 14px; font-weight: 700;
+      background: rgba(255,255,255,0.1); color: #e2e8f0;
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+    .modal-actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+
+    /* Boss 句型语法结界样式 */
+    .sent-prompt {
+      background: rgba(255,255,255,0.05); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px;
+    }
+    .sent-tag { font-size: 12px; font-weight: 800; color: #f472b6; margin-bottom: 4px; }
+    .sent-en-q { font-size: 19px; font-weight: 900; color: #fde047; margin: 4px 0; }
+    .sent-zh { font-size: 14.5px; color: #e2e8f0; }
+    .mini-icon-btn {
+      padding: 3px 9px; border-radius: 999px; background: rgba(56,189,248,0.25); color: #fff; font-size: 14px;
+    }
+    .sent-slots {
+      min-height: 54px; background: rgba(7, 11, 22, 0.7);
+      border: 1.5px dashed rgba(56, 189, 248, 0.45);
+      border-radius: 14px; padding: 10px; margin-bottom: 12px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    }
+    .sent-placeholder { font-size: 13px; color: #64748b; }
+    .sent-bank { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 10px; }
+    .word-stone {
+      padding: 8px 15px; border-radius: 11px; font-size: 15px; font-weight: 800;
+      background: #2563eb; color: #fff; box-shadow: 0 3px 0 #1e3a8a;
+    }
+    .word-stone.placed { background: #0ea5e9; }
+    .word-stone.used { opacity: 0.22; }
+    .qa-options { display: flex; flex-direction: column; gap: 9px; }
+    .qa-opt-btn {
+      text-align: left; padding: 12px 16px; border-radius: 13px;
+      font-size: 15px; font-weight: 800; color: #f8fafc;
+      background: rgba(255,255,255,0.08); border: 1.5px solid rgba(255,255,255,0.16);
+    }
+    .qa-opt-btn:hover { border-color: #38bdf8; background: rgba(56,189,248,0.18); }
+    .qa-opt-btn.wrong { border-color: #ef4444; background: rgba(239,68,68,0.2); }
+    .sent-feedback { min-height: 20px; font-size: 13px; color: #fde047; text-align: center; margin-top: 8px; }
+
+    /* 圣物三选一网格 */
+    #relicChoices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+    .relic-card {
+      background: rgba(255,255,255,0.06); border: 1.5px solid rgba(250,204,21,0.3);
+      border-radius: 16px; padding: 16px 12px; text-align: center; color: #fff;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      transition: transform .15s, border-color .15s, background .15s;
+    }
+    .relic-card:hover { transform: translateY(-4px); border-color: #fde047; background: rgba(250,204,21,0.14); }
+    .relic-icon { font-size: 36px; }
+    .relic-name { font-size: 15.5px; font-weight: 900; color: #fde047; }
+    .relic-desc { font-size: 12.5px; color: #cbd5e1; line-height: 1.5; }
+
+    /* 萌宠进化工坊网格 */
+    #petGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .pet-card {
+      background: rgba(255,255,255,0.05); border: 1.5px solid rgba(255,255,255,0.12);
+      border-radius: 16px; padding: 14px 12px; text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+    }
+    .pet-card.equipped { border-color: #38bdf8; box-shadow: 0 0 16px rgba(56,189,248,0.28); }
+    .pet-avatar {
+      width: 54px; height: 54px; border-radius: 50%; border: 2px solid;
+      display: flex; align-items: center; justify-content: center; font-size: 28px;
+    }
+    .pet-title { font-size: 15px; font-weight: 800; color: #fff; }
+    .pet-en { font-size: 11.5px; color: #93c5fd; }
+    .pet-desc { font-size: 12px; color: #cbd5e1; line-height: 1.45; flex: 1; }
+    .pet-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; justify-content: center; }
+    .btn-buy-pet, .btn-up-pet, .btn-equip-pet {
+      padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 800;
+    }
+    .btn-buy-pet { background: var(--gold); color: #0f172a; }
+    .btn-up-pet { background: #a855f7; color: #fff; }
+    .btn-equip-pet { background: rgba(255,255,255,0.14); color: #fff; }
+    .btn-equip-pet.on { background: #38bdf8; color: #0f172a; }
+    .max-lv { font-size: 11.5px; color: var(--gold); font-weight: 800; padding: 5px 6px; }
+
+    /* 四年级魔典词库本 */
+    #grimoireTabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .grim-tab {
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: rgba(255,255,255,0.07); color: #cbd5e1;
+    }
+    .grim-tab.active { background: #38bdf8; color: #0f172a; }
+    #grimoireList {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px;
+      max-height: 56dvh; overflow-y: auto; padding-right: 4px;
+    }
+    .grim-item {
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px; padding: 10px 12px; cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    .grim-item.learned { border-color: rgba(74, 222, 128, 0.4); background: rgba(34, 197, 94, 0.08); }
+    .grim-item:hover { background: rgba(56, 189, 248, 0.14); }
+    .gi-top { display: flex; justify-content: space-between; align-items: center; }
+    .gi-word { font-size: 15.5px; font-weight: 900; color: #fde047; }
+    .gi-stars { font-size: 12px; color: var(--gold); }
+    .gi-ph { font-size: 12.5px; color: #e2e8f0; margin: 3px 0; }
+    .gi-ex { font-size: 11.5px; color: #94a3b8; }
+
+    /* 结算面板 */
+    .result-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0; }
+    .res-box { background: rgba(255,255,255,0.06); border-radius: 12px; padding: 10px 6px; text-align: center; }
+    .res-val { font-size: 18px; font-weight: 900; color: #fde047; }
+    .res-lbl { font-size: 11.5px; color: #94a3b8; margin-top: 2px; }
+    #resultWordList { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; margin: 10px 0; }
+    .learned-chip {
+      padding: 6px 12px; border-radius: 999px; font-size: 12.5px;
+      background: rgba(56,189,248,0.15); color: #e0f2fe; border: 1px solid rgba(56,189,248,0.35);
+    }
+
+    /* ================= 响应式移动端与平板竖屏适配 ================= */
+    @media (max-width: 900px) {
+      #islandMapGrid { grid-template-columns: repeat(2, 1fr); }
+      #dailyMissionsList { grid-template-columns: 1fr; }
+      #petGrid, #relicChoices { grid-template-columns: 1fr; }
+      #grimoireList { grid-template-columns: 1fr; }
+      .result-stats { grid-template-columns: repeat(2, 1fr); }
+
+      #battleScreen { height: auto; min-height: 100dvh; overflow-y: auto; }
+      .battle-arena {
+        grid-template-columns: 1fr;
+        gap: 10px; padding: 8px 10px 16px;
+      }
+      .canvas-card { min-height: 205px; max-height: 235px; }
+      .grid-box { width: min(86vw, 330px); }
+    }
+    @media (max-width: 520px) {
+      #islandMapGrid { grid-template-columns: 1fr; }
+      .sc-meaning { font-size: 12px; }
+      .sc-clue { font-size: 11.5px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== 1. 主菜单与八大岛屿地图 ==================== -->
+  <main id="menuScreen">
+    <div class="top-nav">
+      <a class="hub-back" href="../">🎮 返回 Games Hub 游戏大厅</a>
+      <div class="audio-toggles">
+        <button class="pill-btn" id="toggleVoiceBtn">🗣️ 朗读开</button>
+        <button class="pill-btn" id="toggleSfxBtn">🎵 音效开</button>
+      </div>
+    </div>
+
+    <section class="hero-banner">
+      <div class="brand-block">
+        <h1>🪄 单词勇者：魔方大陆</h1>
+        <p class="brand-sub">小学四年级英语奇幻益智 RPG · 连线消宝石 × 萌宠进化 × 肉鸽闯关 × 真人发音！</p>
+      </div>
+      <div class="wallet-strip">
+        <div class="stat-badge">🎖️ 称号 <b id="menuHeroTitle">🌱 见习拼写学徒</b></div>
+        <div class="stat-badge">📘 已掌握 <b id="menuMasteredCount">0 / 177</b></div>
+        <div class="stat-badge">🪙 金币 <b id="menuGold">60</b></div>
+        <div class="stat-badge">✨ 星尘 <b id="menuDust">15</b></div>
+        <div class="stat-badge">🗼 无尽最高 <b id="menuEndlessBest">0</b> 层</div>
+      </div>
+    </section>
+
+    <section class="menu-controls-bar">
+      <div class="diff-group">
+        <span class="diff-label">🎯 学习难度：</span>
+        <button class="diff-chip" data-diff="guided">🌱 启蒙引导 (全字母提示)</button>
+        <button class="diff-chip active" data-diff="standard">⚔️ 四年级进阶 (填空+听音)</button>
+        <button class="diff-chip" data-diff="master">👑 学霸默写 (+35%金币)</button>
+      </div>
+      <div class="hub-actions">
+        <button class="action-btn gold" id="openPetsBtn">🐾 萌宠进化工坊</button>
+        <button class="action-btn" id="openGrimoireBtn">📖 四年级魔典词库</button>
+        <button class="action-btn" id="startReviewRunBtn">🎯 错词特训营</button>
+        <button class="action-btn purple" id="startEndlessBtn">🗼 无尽词塔</button>
+      </div>
+    </section>
+
+    <div class="section-hdr">
+      <h2>🗺️ 选择奇幻岛屿出发（同步四年级上下册核心单元，任意单元可直接开玩！）</h2>
+      <span>支持触屏滑动 / 鼠标点选 / 键盘直接输入</span>
+    </div>
+    <section id="islandMapGrid"></section>
+
+    <section class="missions-panel">
+      <div class="missions-title">📜 勇者悬赏委托（完成后自动刷新新一轮奖励！）</div>
+      <div id="dailyMissionsList"></div>
+    </section>
+  </main>
+
+  <!-- ==================== 2. 战斗舞台与 5×5 魔法连线棋盘 ==================== -->
+  <section id="battleScreen" class="hidden">
+    <header class="battle-topbar">
+      <div class="bt-left">
+        <button class="pill-btn" id="retreatBtn">🗺️ 地图</button>
+        <span id="hudStageTitle">微光魔法学院 · 第 1/4 战</span>
+      </div>
+      <div class="bt-right">
+        <span class="combo-pill" id="hudCombo">✨ 准备施法</span>
+        <span class="gold-pill">🪙 <span id="hudGold">0</span></span>
+        <button class="pill-btn" id="hudGrimoireBtn">📖 本章词表</button>
+      </div>
+    </header>
+
+    <div class="battle-arena">
+      <!-- 左侧：动态战斗动画画布 + 双语词义例句展示 -->
+      <div class="stage-col">
+        <div class="canvas-card">
+          <div class="fighters-hud">
+            <div class="hp-box">
+              <div class="hp-label-row">
+                <span>🦸 单词勇者</span>
+                <span id="heroPetBadge" style="color:#fde047">🦊 火苗幼狐 Lv.1</span>
+              </div>
+              <div class="hp-track"><div class="hp-fill hero" id="heroHpFill" style="width:100%"></div></div>
+              <div class="hp-num" id="heroHpText">105/105</div>
+            </div>
+
+            <div class="hp-box">
+              <div class="hp-label-row">
+                <span id="enemyNameText">墨水史莱姆</span>
+                <span style="color:#fda4af">👾 魔物</span>
+              </div>
+              <div class="hp-track"><div class="hp-fill enemy" id="enemyHpFill" style="width:100%"></div></div>
+              <div class="hp-num" id="enemyHpText">58/58</div>
+            </div>
+          </div>
+
+          <canvas id="battleCanvas"></canvas>
+          <div id="battleBanner">⚔️ 连接相邻字母宝石，吟唱英语魔咒！</div>
+        </div>
+
+        <div id="wordTeachBar">
+          <span class="wt-icon">💡</span>
+          <span class="wt-zh">玩法秘籍：在右侧棋盘<b>一笔滑动</b>或<b>依次点击相邻字母</b>（也可直接敲键盘！）拼出上方咒语卡单词即可攻击！</span>
+        </div>
+
+        <div id="activeRelicsBar"></div>
+      </div>
+
+      <!-- 右侧：3 张咒语卡 + 5×5 魔法宝石矩阵 -->
+      <div class="board-col">
+        <div id="spellCardsRow"></div>
+
+        <div class="preview-strip">
+          <span id="currentWordPreview">✨ 滑动连线 / 点击相邻字母 / 键盘输入拼出咒语</span>
+          <div style="display:flex;gap:6px">
+            <button class="mini-cast-btn hidden" id="manualCastBtn">⚡ 施放</button>
+            <button class="mini-clear-btn hidden" id="clearPathBtn">✖ 重选</button>
+          </div>
+        </div>
+
+        <div class="grid-wrap">
+          <div class="grid-box">
+            <svg id="pathSvg"></svg>
+            <div id="letterGrid"></div>
+          </div>
+        </div>
+
+        <div class="board-tools">
+          <button class="tool-btn" id="hintBtn" title="听读音并点亮棋盘上的正确连线位置">💡 精灵提示</button>
+          <button class="tool-btn" id="shuffleBtn" title="重新排列棋盘上的字母与元素宝石">🔄 魔力重排</button>
+          <button class="tool-btn" id="ultCastBtn">🔮 奥义 25%</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 3. Boss 句型语法结界弹窗 ==================== -->
+  <div class="modal-backdrop hidden" id="sentenceModal">
+    <div class="modal-card">
+      <div class="modal-hdr">
+        <h2 id="sentenceBossTitle">🔮 魔王展开了【四年级句型结界】！</h2>
+      </div>
+      <div id="sentenceBody"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 4. 肉鸽圣物三选一弹窗 ==================== -->
+  <div class="modal-backdrop hidden" id="relicModal">
+    <div class="modal-card">
+      <div class="modal-hdr">
+        <h2>🎁 战斗胜利！选择一件【魔法圣物】加持本局冒险</h2>
+      </div>
+      <p style="font-size:13.5px;color:#cbd5e1">不同圣物与萌宠能组合出超爽连击流、暴击流或反伤护盾流！</p>
+      <div id="relicChoices"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 5. 萌宠召唤与三阶进化工坊 ==================== -->
+  <div class="modal-backdrop hidden" id="petModal">
+    <div class="modal-card wide">
+      <div class="modal-hdr">
+        <h2>🐾 萌宠伙伴召唤与进化工坊</h2>
+        <div style="display:flex;gap:12px;align-items:center">
+          <span class="stat-badge">🪙 金币 <b id="petModalGold">0</b></span>
+          <span class="stat-badge">✨ 星尘 <b id="petModalDust">0</b></span>
+          <button class="btn-secondary" id="closePetModalBtn">返回</button>
+        </div>
+      </div>
+      <p style="font-size:13px;color:#94a3b8;margin-bottom:12px">
+        使用金币召唤新属性萌宠，收集闯关掉落的 ✨星尘 让萌宠在 <b>Lv.3（觉醒期）</b> 与 <b>Lv.6（圣兽期）</b> 华丽进化！
+      </p>
+      <div id="petGrid"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 6. 四年级英语魔典图鉴本 ==================== -->
+  <div class="modal-backdrop hidden" id="grimoireModal">
+    <div class="modal-card wide">
+      <div class="modal-hdr">
+        <h2>📖 四年级英语魔典图鉴（点击任意单词卡听标准朗读+例句！）</h2>
+        <button class="btn-secondary" id="closeGrimoireModalBtn">关闭</button>
+      </div>
+      <div id="grimoireTabs"></div>
+      <div id="grimoireList"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 7. 闯关结算弹窗 ==================== -->
+  <div class="modal-backdrop hidden" id="resultModal">
+    <div class="modal-card" style="text-align:center">
+      <h2 id="resultTitle" style="font-size:26px;color:#fde047">🏆 奇幻岛屿大捷！</h2>
+      <div id="resultStars" style="font-size:24px;margin:6px 0;color:#facc15">⭐⭐⭐</div>
+
+      <div class="result-stats">
+        <div class="res-box"><div class="res-val" id="resGold">+0 🪙</div><div class="res-lbl">获得金币</div></div>
+        <div class="res-box"><div class="res-val" id="resDust">+0 ✨</div><div class="res-lbl">进化星尘</div></div>
+        <div class="res-box"><div class="res-val" id="resWords">0 词</div><div class="res-lbl">本局掌握</div></div>
+        <div class="res-box"><div class="res-val" id="resCombo">0 连击</div><div class="res-lbl">最高连击</div></div>
+      </div>
+
+      <div style="font-size:13px;color:#93c5fd;font-weight:700;margin-top:6px">🔊 点击回顾本局学会的魔法单词：</div>
+      <div id="resultWordList"></div>
+
+      <div class="modal-actions">
+        <button class="btn-primary hidden" id="resultNextIslandBtn">🚀 前往下一座岛屿</button>
+        <button class="btn-primary" id="resultRetryBtn">🔄 再战一局</button>
+        <button class="btn-secondary" id="resultBackMenuBtn">🗺️ 返回世界地图</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vocab.js"></script>
+  <script src="./audio.js"></script>
+  <script src="./battle-renderer.js"></script>
+  <script src="./game.js"></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      window.WQ_Game.init();
+    });
+  </script>
+</body>
+</html>
